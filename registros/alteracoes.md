@@ -12,3 +12,30 @@
 - `AGENTS.md` — renomeado de `AGENT.md` e reestruturado conforme o padrão `AGENTS.md`.
 - `CLAUDE.md` — criado, apontando para `AGENTS.md`.
 - `registros/alteracoes.md` — criado com esta entrada (o arquivo existia vazio).
+
+## [2026-11-16 19:36] - Estrutura inicial Django com Hello World
+
+**Descrição:**
+- Criado o ambiente virtual `.venv` com Python 3.14 e Django 6.1.3 (não versionado).
+- Gerado o projeto Django em `app/` (pacote `config/`) e o app `core/`.
+- Adicionada a rota raiz `/`, atendida por `core.views.hello_world`, que responde `Hello, World!`.
+- Configurados idioma `pt-br` e fuso horário `America/Sao_Paulo`.
+- Adicionado teste automatizado da view e criados `requirements.txt` e `.gitignore`.
+- Verificações executadas: `manage.py check` sem problemas, `manage.py test` com 1 teste aprovado, `manage.py migrate` aplicando as migrações padrão e `runserver` respondendo `Hello, World!` via `curl`.
+- Django 6.1.3 foi escolhido por ser compatível com o Python 3.14 disponível no ambiente.
+
+**Arquivos modificados:**
+- `requirements.txt` — criado, fixando `Django==6.1.3`.
+- `.gitignore` — criado para ignorar `.venv/`, `__pycache__/`, `db.sqlite3`, `.env` e artefatos locais.
+- `app/manage.py` — criado pelo Django para execução de comandos administrativos.
+- `app/config/settings.py` — criado pelo Django; adicionado o app `core` e definidos idioma e fuso.
+- `app/config/urls.py` — criado pelo Django; rota raiz passou a incluir `core.urls`.
+- `app/config/asgi.py` e `app/config/wsgi.py` — criados pelo Django (pontos de entrada ASGI/WSGI).
+- `app/core/views.py` — criada a view `hello_world`.
+- `app/core/urls.py` — criado com a rota raiz nomeada `hello-world`.
+- `app/core/tests.py` — criado teste que valida status 200 e corpo `Hello, World!`.
+- `app/core/apps.py`, `app/core/admin.py`, `app/core/models.py`, `app/core/migrations/__init__.py` — criados pelo Django como esqueleto do app.
+- `app/.gitkeep` — removido, pois a pasta agora contém código.
+- `AGENTS.md` — atualizadas stack, estrutura, comandos, convenções e limites.
+- `README.md` — adicionadas instruções de execução e testes.
+- `registros/alteracoes.md` — esta entrada.

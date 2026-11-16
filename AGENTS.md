@@ -17,38 +17,52 @@ e consulta os dados de cada setor para propor atendimentos e agendamentos.
 
 - **Contexto completo:** [`proposta.md`](proposta.md) — curiosidade, pergunta de pesquisa, hipótese e cenário.
 - **Integrantes:** Frederico Parise Taufer, Leopoldo Neto Rodrigues, Wagner Schröer Bagatini.
+- **Stack:** Python 3.14 + Django 6.1, com SQLite em desenvolvimento.
 - **Princípio central:** o agente **propõe**. Nenhum agendamento, reserva ou venda é efetivado sem
   aprovação humana explícita.
 
 ## 2. Estado atual e estrutura
 
-Projeto em fase de estruturação: ainda não há código de aplicação. As pastas `app/`, `skills/` e
-`artigos/` existem apenas com `.gitkeep`.
+Projeto em fase de estruturação. O esqueleto Django já existe e responde `Hello, World!` na rota
+raiz; ainda não há lógica do agente nem modelo de dados de negócio.
 
 | Caminho | Conteúdo |
 | --- | --- |
-| `app/` | Código do agente, ferramentas e integrações (stack a definir). |
+| `app/` | Projeto Django (`config/`) e app `core/` — código do agente, ferramentas e integrações. |
 | `skills/` | Skills / instruções de comportamento do agente. |
 | `artigos/` | Pesquisa, referências e material de apoio. |
 | `registros/` | Diário do projeto: `alteracoes.md` (histórico global) e um arquivo por integrante. |
 | `proposta.md` | Escopo, hipótese e cenário do trabalho. |
+| `requirements.txt` | Dependências Python do projeto. |
 
 Ao introduzir linguagem, framework, banco de dados ou comandos, **atualize as seções 3, 6 e 7**
 deste arquivo na mesma alteração.
 
 ## 3. Comandos
 
-Ainda não definidos (não há código executável). Quando existirem, documente aqui os comandos de
-instalação, execução, testes e lint, por exemplo:
+Requisitos: Python 3.14+ e as dependências de `requirements.txt` (Django 6.1).
 
 ```bash
+# criar o ambiente virtual (uma vez)
+python3 -m venv .venv
+
 # instalar dependências
-# rodar a aplicação
+.venv/bin/pip install -r requirements.txt
+
+# aplicar migrações do banco (SQLite em desenvolvimento)
+cd app && ../.venv/bin/python manage.py migrate
+
+# rodar a aplicação em http://127.0.0.1:8000/
+cd app && ../.venv/bin/python manage.py runserver
+
 # rodar os testes
-# rodar o lint / formatação
+cd app && ../.venv/bin/python manage.py test
+
+# checar configuração e modelos
+cd app && ../.venv/bin/python manage.py check
 ```
 
-Não invente comandos: se um comando não existe, diga que não existe em vez de improvisar.
+Não há lint ou formatador configurado; não invente comandos que não existem.
 
 ## 4. Regra obrigatória: registro de modificações
 
@@ -58,7 +72,7 @@ A regra vale para **qualquer** alteração, incluindo:
 - criação, edição ou exclusão de arquivos;
 - mudanças no código-fonte e nas ferramentas;
 - criação ou modificação de skills;
-- alterações na estrutura ou no schema do PostgreSQL;
+- alterações na estrutura ou no schema do banco de dados;
 - mudanças em consultas SQL, configurações e documentação;
 - correções de bugs e melhorias de funcionamento.
 
@@ -104,6 +118,8 @@ Adicione **ao final** do arquivo, sem apagar ou reescrever entradas anteriores:
 - **Markdown:** um assunto por arquivo, títulos `##`/`###`, listas curtas, caminhos em `code`.
 - **Commits:** Conventional Commits no imperativo (`docs:`, `feat:`, `fix:`, `refactor:`, `chore:`),
   seguindo o histórico do repositório. Um commit por assunto.
+- **Python/Django:** siga PEP 8 e as convenções do Django (views, URLs, models e migrações);
+  identificadores em inglês e mensagens de interface em português.
 - **Dados sensíveis:** nunca versionar `.env`, credenciais, dumps de banco ou dados reais de clientes.
 - **Dependências:** justifique qualquer nova dependência no registro de alterações.
 
@@ -115,6 +131,8 @@ Adicione **ao final** do arquivo, sem apagar ou reescrever entradas anteriores:
 - **Não** ignorar partes de uma solicitação com múltiplas intenções.
 - **Não** apagar, reescrever ou reordenar entradas de `registros/`.
 - **Não** commitar segredos nem dados pessoais reais.
+- **Não** versionar `.venv/`, `db.sqlite3` ou outros artefatos locais de execução.
+- **Não** alterar o schema do banco sem criar a migração Django correspondente.
 - **Não** afirmar que algo foi testado, validado ou executado sem evidência.
 - **Não** reestruturar pastas ou renomear arquivos centrais sem pedido explícito.
 

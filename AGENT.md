@@ -25,16 +25,6 @@ Após realizar as modificações, o agente deve adicionar uma nova entrada ao fi
 
 **Arquivos modificados:**
 - `caminho/do/arquivo.py` — descrição da alteração.
-
-**Motivo:**
-- Explicar por que a modificação foi necessária.
-
-**Validação:**
-- Informar quais testes ou verificações foram realizados.
-- Caso não tenham sido realizados, informar isso explicitamente.
-
-**Observações:**
-- Registrar problemas encontrados, limitações ou pontos que precisam de atenção.
 ```
 
 ### Regras que devem ser respeitadas

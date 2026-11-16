@@ -31,6 +31,17 @@ cd app && python manage.py runserver
 
 A rota raiz responde `Hello, World!`.
 
+## Admin
+
+Categorias, produtos, serviços, preços, adicionais e diárias de hotel podem ser cadastrados pelo
+admin:
+
+```bash
+cd app && python manage.py createsuperuser
+```
+
+Depois acesse `http://127.0.0.1:8000/admin/`.
+
 ## Testes
 
 ```bash

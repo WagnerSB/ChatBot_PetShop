@@ -61,3 +61,29 @@
 - `README.md` — incluída a criação do `.env` e a geração da chave nos passos de execução.
 - `AGENTS.md` — incluída a criação do `.env` e a geração da chave nos comandos.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-16 20:04] - Modelos de catálogo de produtos e serviços
+
+**Descrição:**
+- Criados os modelos de catálogo em `app/core/models.py` conforme as regras de negócio:
+  - `ProductCategory` para as categorias de produtos da RN15;
+  - `Product` com marca, descrição, tamanho, peso, sabor, indicação, preço, estoque e situação;
+  - `Service` com tipo (banho, tosa, banho e tosa, hotel, outro) e duração;
+  - `ServicePrice` com preço por espécie, porte, raça e pelagem, permitindo combinações genéricas;
+  - `ServiceAddOn` para adicionais como hidratação e corte de unhas, associáveis a serviços;
+  - `HotelRate` para diárias de hotel apenas de porte pequeno ou médio (RN09).
+- Adicionadas restrições no banco: preços não negativos, combinação única de preço de serviço e uma única diária ativa por porte.
+- Registrados os modelos no Django Admin para cadastro das informações.
+- Criada a migração `core/0001_initial.py` e aplicada no banco local.
+- Nenhum preço, produto, serviço ou estoque foi cadastrado, para não inventar dados (RN24).
+- Disponibilidade de hotel, agendamentos, pagamentos e entrega não foram modelados nesta etapa, pois dependem dos fluxos de reserva e pedido.
+- Verificações executadas: `manage.py check` sem problemas e `manage.py test` com 8 testes aprovados.
+
+**Arquivos modificados:**
+- `app/core/models.py` — criados os modelos de categorias, produtos, serviços, preços, adicionais e diárias de hotel.
+- `app/core/admin.py` — registrados os modelos com listagens e filtros de apoio ao cadastro.
+- `app/core/tests.py` — adicionados testes de disponibilidade de produto, preço negativo, preço duplicado, adicional por serviço e restrições de hotel.
+- `app/core/migrations/0001_initial.py` — criada a migração inicial do catálogo.
+- `AGENTS.md` — atualizado o estado do projeto e incluído o comando `createsuperuser`.
+- `README.md` — documentado o acesso ao admin para cadastro do catálogo.
+- `registros/alteracoes.md` — esta entrada.

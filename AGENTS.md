@@ -49,6 +49,12 @@ python3 -m venv .venv
 # instalar dependências
 .venv/bin/pip install -r requirements.txt
 
+# criar o .env a partir do exemplo
+cp .env.example .env
+
+# gerar uma chave secreta e copiá-la para DJANGO_SECRET_KEY no .env
+.venv/bin/python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+
 # aplicar migrações do banco (SQLite em desenvolvimento)
 cd app && ../.venv/bin/python manage.py migrate
 

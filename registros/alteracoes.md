@@ -39,3 +39,25 @@
 - `AGENTS.md` — atualizadas stack, estrutura, comandos, convenções e limites.
 - `README.md` — adicionadas instruções de execução e testes.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-16 19:44] - Configurações sensíveis movidas para .env
+
+**Descrição:**
+- Removida a `SECRET_KEY` fixa de `app/config/settings.py`; a chave agora é lida de `DJANGO_SECRET_KEY` e a aplicação falha com mensagem clara se ela não estiver definida.
+- Adicionado `python-dotenv==1.2.4` para carregar o `.env` da raiz do projeto; dependência leve e amplamente usada para variáveis locais de ambiente.
+- `DEBUG` e `ALLOWED_HOSTS` passaram a ser configuráveis por `DJANGO_DEBUG` e `DJANGO_ALLOWED_HOSTS`.
+- Criado `.env.example` versionável com valores de exemplo e instruções para gerar a chave.
+- Criado `.env` local com uma chave nova gerada por `get_random_secret_key`, permissão `600` e fora do versionamento.
+- A chave antiga foi removida do código, mas permanece no histórico do commit `51ccb1d`; por ter sido exposta, deve ser tratada como descartável (era uma chave de desenvolvimento).
+- Verificações executadas após a mudança: `manage.py check` sem problemas e `manage.py test` com 1 teste aprovado.
+- O servidor de desenvolvimento que estava em execução falhou durante o autoreload porque `settings.py` foi alterado antes da criação do `.env`; depois da criação do arquivo, os comandos passaram a funcionar.
+
+**Arquivos modificados:**
+- `app/config/settings.py` — removida a chave fixa e adicionada leitura de `DJANGO_SECRET_KEY`, `DJANGO_DEBUG` e `DJANGO_ALLOWED_HOSTS` via `.env`.
+- `.env.example` — criado com as variáveis necessárias e instrução para gerar a chave.
+- `.env` — criado localmente com a chave nova (não versionado).
+- `.gitignore` — passou a ignorar `.env.*`, mantendo `.env.example` versionado.
+- `requirements.txt` — adicionado `python-dotenv==1.2.4`.
+- `README.md` — incluída a criação do `.env` e a geração da chave nos passos de execução.
+- `AGENTS.md` — incluída a criação do `.env` e a geração da chave nos comandos.
+- `registros/alteracoes.md` — esta entrada.

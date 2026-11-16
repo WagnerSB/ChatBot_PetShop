@@ -42,6 +42,53 @@ cd app && python manage.py seed
 O comando é idempotente e pode ser executado novamente sem duplicar registros. Os produtos,
 preços e estoques são fictícios; ajuste-os pelo admin antes de usar dados reais.
 
+## Atualizar um banco existente
+
+O `db.sqlite3` é local e não versionado; cada desenvolvedor mantém o seu. Depois de atualizar o
+código, aplique as migrações:
+
+```bash
+git pull
+
+# ative o ambiente virtual (veja "Como executar")
+pip install -r requirements.txt
+
+cd app
+python manage.py migrate
+python manage.py seed  # opcional: garante os dados de demonstração
+```
+
+O `migrate` aplica as migrações que já estão no repositório; não é necessário rodar
+`makemigrations` para atualizar o banco. Se a saída for `No migrations to apply`, o banco já está
+atualizado.
+
+Se o `.env.example` ganhou novas variáveis, compare com o seu `.env` e atualize-o.
+
+## API de leitura
+
+O catálogo pode ser consultado por rotas `GET` em `/api/v1/`:
+
+| Rota | Conteúdo |
+| --- | --- |
+| `/api/v1/catalog/` | Categorias, produtos, serviços, adicionais e diárias em uma única resposta. |
+| `/api/v1/categories/` | Categorias de produtos. |
+| `/api/v1/products/` | Lista de produtos. |
+| `/api/v1/products/<id>/` | Detalhe de um produto. |
+| `/api/v1/services/` | Serviços com preços por porte e adicionais. |
+| `/api/v1/services/<id>/` | Detalhe de um serviço. |
+| `/api/v1/add-ons/` | Adicionais de serviço. |
+| `/api/v1/hotel-rates/` | Diárias de hotel por porte. |
+
+Exemplo:
+
+```bash
+curl http://127.0.0.1:8000/api/v1/catalog/
+```
+
+As rotas são públicas e somente leitura; métodos como `POST`, `PUT` e `DELETE` retornam `405`.
+Preços são retornados como texto (`"120.00"`) para preservar a precisão. Os registros incluem
+`is_active` para que o consumidor decida o que pode ser oferecido.
+
 ## Admin
 
 Categorias, produtos, serviços, preços, adicionais e diárias de hotel podem ser cadastrados pelo

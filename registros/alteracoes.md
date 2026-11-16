@@ -126,3 +126,36 @@
 - `docs/regras_negocio_pet_shop.md` — RN02, RN04, RN06, RN10 e tabela de dados atualizadas para o atendimento somente de cães e preços por porte.
 - `AGENTS.md` — atualizada a descrição do catálogo.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-16 20:25] - Documentação do fluxo de atualização do banco
+
+**Descrição:**
+- Adicionada ao README uma seção explicando como atualizar um banco local já existente após receber mudanças de outro desenvolvedor.
+- Documentado que o `db.sqlite3` é local e não versionado, que `migrate` aplica as migrações versionadas e que `makemigrations` não deve ser usado apenas para atualizar o banco.
+- Incluídos `git pull`, reinstalação de dependências, `migrate` e execução opcional da seed.
+- Adicionada orientação para atualizar o `.env` quando `.env.example` receber novas variáveis.
+
+**Arquivos modificados:**
+- `README.md` — adicionada a seção "Atualizar um banco existente".
+- `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-16 20:33] - API somente leitura do catálogo
+
+**Descrição:**
+- Criadas rotas `GET` públicas em `/api/v1/` para consulta do catálogo, sem adicionar dependências.
+- Endpoints disponíveis: `catalog/`, `categories/`, `products/`, `products/<id>/`, `services/`, `services/<id>/`, `add-ons/` e `hotel-rates/`.
+- O agregado `catalog/` retorna categorias, produtos, serviços, adicionais e diárias em uma única resposta.
+- Serviços incluem preços por porte e adicionais aplicáveis; adicionais sem serviços vinculados são tratados como disponíveis para todos.
+- Preços e pesos decimais são serializados como texto para preservar a precisão; registros incluem `is_active`.
+- As views usam um decorator que aceita somente `GET` e dispensa CSRF por não alterarem dados; métodos de escrita retornam 405.
+- Adicionados testes de catálogo, listas, detalhes, 404, conteúdo aninhado e bloqueio de escrita.
+- Verificações executadas: `manage.py check` sem problemas, `manage.py test` com 15 testes aprovados e chamadas reais via `curl` retornando 200 para leitura, 404 para item inexistente e 405 para `POST`.
+
+**Arquivos modificados:**
+- `app/core/api_views.py` — criadas as views e a serialização JSON do catálogo.
+- `app/core/api_urls.py` — criadas as rotas da API.
+- `app/config/urls.py` — incluído o prefixo `/api/v1/`.
+- `app/core/tests.py` — adicionados 6 testes da API somente leitura.
+- `README.md` — documentados os endpoints e o formato da API.
+- `AGENTS.md` — atualizado o estado do catálogo exposto pela API.
+- `registros/alteracoes.md` — esta entrada.

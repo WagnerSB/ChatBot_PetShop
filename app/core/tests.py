@@ -156,3 +156,90 @@ class SeedCommandTests(TestCase):
         self.assertEqual(ServiceAddOn.objects.count(), 2)
         self.assertEqual(Product.objects.count(), 7)
         self.assertEqual(HotelRate.objects.count(), 2)
+
+
+class ReadOnlyApiTests(TestCase):
+    def setUp(self):
+        call_command("seed", stdout=StringIO())
+
+    def test_catalog_returns_all_catalog_sections(self):
+        response = self.client.get("/api/v1/catalog/")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(
+            set(data),
+            {"categories", "products", "services", "add_ons", "hotel_rates"},
+        )
+        self.assertEqual(len(data["categories"]), 6)
+        self.assertEqual(len(data["products"]), 7)
+        self.assertEqual(len(data["services"]), 4)
+        self.assertEqual(len(data["add_ons"]), 2)
+        self.assertEqual(len(data["hotel_rates"]), 2)
+        self.assertEqual(
+            {
+                rate["pet_size"]: rate["daily_price"]
+                for rate in data["hotel_rates"]
+            },
+            {"small": "120.00", "medium": "150.00"},
+        )
+
+    def test_product_list_and_detail(self):
+        response = self.client.get("/api/v1/products/")
+
+        self.assertEqual(response.status_code, 200)
+        products = response.json()
+        self.assertEqual(len(products), 7)
+        self.assertIsInstance(products[0]["price"], str)
+
+        detail = self.client.get(f"/api/v1/products/{products[0]['id']}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["name"], products[0]["name"])
+
+        missing = self.client.get("/api/v1/products/9999/")
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.json(), {"detail": "Product not found."})
+
+    def test_services_include_prices_and_add_ons(self):
+        response = self.client.get("/api/v1/services/")
+
+        self.assertEqual(response.status_code, 200)
+        services = {service["name"]: service for service in response.json()}
+        bath = services["Banho"]
+
+        self.assertEqual(len(bath["prices"]), 3)
+        self.assertEqual(
+            {price["pet_size"] for price in bath["prices"]},
+            {"small", "medium", "large"},
+        )
+        self.assertEqual(
+            {add_on["name"] for add_on in bath["add_ons"]},
+            {"Hidratação", "Corte de unhas"},
+        )
+
+    def test_categories_add_ons_and_hotel_rates(self):
+        categories = self.client.get("/api/v1/categories/")
+        add_ons = self.client.get("/api/v1/add-ons/")
+        hotel_rates = self.client.get("/api/v1/hotel-rates/")
+
+        self.assertEqual(len(categories.json()), 6)
+        self.assertEqual(len(add_ons.json()), 2)
+        self.assertEqual(len(hotel_rates.json()), 2)
+
+    def test_write_methods_are_not_allowed(self):
+        for url in (
+            "/api/v1/catalog/",
+            "/api/v1/categories/",
+            "/api/v1/products/",
+            "/api/v1/services/",
+            "/api/v1/add-ons/",
+            "/api/v1/hotel-rates/",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.post(url).status_code, 405)
+
+    def test_service_detail_returns_not_found(self):
+        response = self.client.get("/api/v1/services/9999/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "Service not found."})

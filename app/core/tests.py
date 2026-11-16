@@ -1,5 +1,7 @@
 from decimal import Decimal
+from io import StringIO
 
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import SimpleTestCase, TestCase
 
@@ -120,3 +122,30 @@ class HotelRateModelTests(TestCase):
                 pet_size=HotelSize.SMALL,
                 daily_price=Decimal("70.00"),
             )
+
+
+class SeedCommandTests(TestCase):
+    def test_seed_populates_catalog_idempotently(self):
+        call_command("seed", stdout=StringIO())
+
+        self.assertEqual(ProductCategory.objects.count(), 6)
+        self.assertEqual(Service.objects.count(), 4)
+        self.assertEqual(ServicePrice.objects.count(), 12)
+        self.assertEqual(ServiceAddOn.objects.count(), 2)
+        self.assertEqual(Product.objects.count(), 7)
+        self.assertEqual(HotelRate.objects.count(), 2)
+
+        product = Product.objects.get(name="Ração Premium Frango 15 kg")
+        self.assertTrue(product.is_available)
+
+        add_on = ServiceAddOn.objects.get(name="Hidratação")
+        self.assertEqual(add_on.services.count(), 2)
+
+        call_command("seed", stdout=StringIO())
+
+        self.assertEqual(ProductCategory.objects.count(), 6)
+        self.assertEqual(Service.objects.count(), 4)
+        self.assertEqual(ServicePrice.objects.count(), 12)
+        self.assertEqual(ServiceAddOn.objects.count(), 2)
+        self.assertEqual(Product.objects.count(), 7)
+        self.assertEqual(HotelRate.objects.count(), 2)

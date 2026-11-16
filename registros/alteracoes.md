@@ -87,3 +87,21 @@
 - `AGENTS.md` — atualizado o estado do projeto e incluído o comando `createsuperuser`.
 - `README.md` — documentado o acesso ao admin para cadastro do catálogo.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-16 20:13] - Seed de dados de demonstração
+
+**Descrição:**
+- Criado o comando de gerenciamento `seed` para popular o catálogo com dados de demonstração.
+- A seed cadastra as 6 categorias da RN15, 4 serviços, 12 preços de serviço, 2 adicionais, 7 produtos e 2 diárias de hotel.
+- O comando é idempotente: usa `get_or_create` e não duplica nem sobrescreve registros existentes.
+- Todos os produtos, marcas, preços e estoques são fictícios; o comando e a documentação deixam isso explícito. Nenhum valor real de estabelecimento foi presumido.
+- Executado duas vezes no banco local para confirmar que a segunda execução não cria registros.
+- Verificações executadas: `manage.py check` sem problemas e `manage.py test` com 9 testes aprovados.
+
+**Arquivos modificados:**
+- `app/core/management/commands/seed.py` — comando criado com os dados de demonstração e saída de resumo.
+- `app/core/management/__init__.py` e `app/core/management/commands/__init__.py` — criados para estruturar o comando.
+- `app/core/tests.py` — adicionado teste que valida a população e a idempotência da seed.
+- `AGENTS.md` — incluído o comando `seed`.
+- `README.md` — documentada a seed e o caráter fictício dos dados.
+- `registros/alteracoes.md` — esta entrada.

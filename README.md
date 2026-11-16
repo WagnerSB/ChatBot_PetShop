@@ -31,6 +31,17 @@ cd app && python manage.py runserver
 
 A rota raiz responde `Hello, World!`.
 
+## Seed
+
+Para popular o banco com dados de demonstração:
+
+```bash
+cd app && python manage.py seed
+```
+
+O comando é idempotente e pode ser executado novamente sem duplicar registros. Os produtos,
+preços e estoques são fictícios; ajuste-os pelo admin antes de usar dados reais.
+
 ## Admin
 
 Categorias, produtos, serviços, preços, adicionais e diárias de hotel podem ser cadastrados pelo

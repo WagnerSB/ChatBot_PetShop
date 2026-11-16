@@ -63,6 +63,9 @@ cp .env.example .env
 # aplicar migrações do banco (SQLite em desenvolvimento)
 cd app && ../.venv/bin/python manage.py migrate
 
+# popular o banco com dados de demonstração (idempotente)
+cd app && ../.venv/bin/python manage.py seed
+
 # criar usuário para acessar o admin em http://127.0.0.1:8000/admin/
 cd app && ../.venv/bin/python manage.py createsuperuser
 

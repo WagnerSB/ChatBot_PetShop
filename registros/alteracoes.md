@@ -105,3 +105,24 @@
 - `AGENTS.md` — incluído o comando `seed`.
 - `README.md` — documentada a seed e o caráter fictício dos dados.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-16 20:21] - Simplificação dos preços de serviço e reajuste do hotel
+
+**Descrição:**
+- Removidos `species`, `breed` e `coat_type` de `ServicePrice`; o catálogo de serviços agora considera apenas cães e o preço depende somente do serviço e do porte.
+- Tornado o porte obrigatório nos preços de serviço e ajustada a restrição de unicidade para `service` + `pet_size`.
+- A migração `0002_simplify_service_pricing.py` remove preços de gatos, preços sem porte e combinações duplicadas antes de aplicar a nova restrição.
+- Atualizada a seed: agora são 9 preços de serviço (banho, tosa e banho e tosa nos portes pequeno, médio e grande), sem preços para gatos.
+- Reajustadas as diárias de hotel de R$ 90,00/120,00 para R$ 120,00/150,00 (pequeno/médio); a seed passou a usar `update_or_create` para atualizar esses valores.
+- Atualizadas as regras de negócio para remover espécie, raça e pelagem dos serviços.
+- Verificações executadas: migração aplicada, seed reexecutada, 9 preços sem porte vazio, diárias confirmadas em R$ 120,00/150,00 e `manage.py test` com 9 testes aprovados.
+
+**Arquivos modificados:**
+- `app/core/models.py` — removidos espécie, raça e pelagem; porte obrigatório e nova unicidade.
+- `app/core/admin.py` — removidas as colunas e buscas por espécie, raça e pelagem.
+- `app/core/management/commands/seed.py` — seed com 9 preços por porte e diárias de hotel reajustadas.
+- `app/core/tests.py` — ajustados os testes e adicionadas verificações dos novos preços de hotel.
+- `app/core/migrations/0002_simplify_service_pricing.py` — criada a migração com limpeza dos preços inválidos.
+- `docs/regras_negocio_pet_shop.md` — RN02, RN04, RN06, RN10 e tabela de dados atualizadas para o atendimento somente de cães e preços por porte.
+- `AGENTS.md` — atualizada a descrição do catálogo.
+- `registros/alteracoes.md` — esta entrada.

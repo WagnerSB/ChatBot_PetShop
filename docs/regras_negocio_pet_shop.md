@@ -10,21 +10,19 @@
 - Informações gerais;
 - Falar com um atendente humano.
 
-**RN02 – Identificação do animal:** Quando necessário, a IA deverá perguntar a espécie, o porte, a raça e a idade do animal para identificar quais serviços podem ser oferecidos e seus respectivos valores.
+**RN02 – Identificação do animal:** Quando necessário, a IA deverá perguntar o porte e a idade do cão para identificar quais serviços podem ser oferecidos e seus respectivos valores.
 
 **RN03 – Linguagem de atendimento:** A IA deverá utilizar linguagem cordial, simples e objetiva, mantendo um tom amigável e profissional.
 
 ## 2. Banho e tosa
 
-**RN04 – Consulta de preços:** Os valores de banho e tosa deverão variar conforme o porte, a raça e as características do animal, de acordo com a tabela de preços cadastrada pelo estabelecimento.
+**RN04 – Consulta de preços:** Os valores de banho e tosa deverão variar conforme o porte do cão, de acordo com a tabela de preços cadastrada pelo estabelecimento.
 
 **RN05 – Identificação do serviço:** A IA deverá identificar se o cliente deseja apenas banho, apenas tosa ou ambos.
 
 **RN06 – Informações adicionais:** Antes de informar um orçamento definitivo, a IA poderá solicitar informações como:
 
 - Porte do cachorro;
-- Raça;
-- Tipo de pelagem;
 - Serviço desejado;
 - Necessidade de serviços adicionais, como hidratação ou corte de unhas.
 
@@ -40,7 +38,6 @@
 
 - Nome do cachorro;
 - Porte;
-- Raça;
 - Idade;
 - Comportamento e necessidades especiais.
 
@@ -97,7 +94,7 @@ Para que as regras funcionem corretamente, é necessário manter uma base de dad
 
 | Categoria | Informações necessárias |
 |---|---|
-| Banho e tosa | Serviço, porte, raça, preço e adicionais |
+| Banho e tosa | Serviço, porte, preço e adicionais |
 | Hotel | Porte permitido, valor da diária e disponibilidade |
 | Produtos | Nome, categoria, marca, descrição e preço |
 | Estoque | Quantidade disponível de cada produto |

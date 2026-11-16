@@ -5,12 +5,6 @@ from django.db import models
 from django.db.models import Q
 
 
-class PetSpecies(models.TextChoices):
-    DOG = "dog", "Cão"
-    CAT = "cat", "Gato"
-    OTHER = "other", "Outro"
-
-
 class PetSize(models.TextChoices):
     SMALL = "small", "Pequeno"
     MEDIUM = "medium", "Médio"
@@ -129,30 +123,10 @@ class ServicePrice(models.Model):
         on_delete=models.CASCADE,
         related_name="prices",
     )
-    species = models.CharField(
-        "espécie",
-        max_length=10,
-        choices=PetSpecies.choices,
-        default=PetSpecies.DOG,
-    )
     pet_size = models.CharField(
         "porte",
         max_length=10,
         choices=PetSize.choices,
-        blank=True,
-        help_text="Deixe em branco quando o porte não alterar o preço.",
-    )
-    breed = models.CharField(
-        "raça",
-        max_length=100,
-        blank=True,
-        help_text="Deixe em branco para qualquer raça.",
-    )
-    coat_type = models.CharField(
-        "tipo de pelagem",
-        max_length=100,
-        blank=True,
-        help_text="Deixe em branco para qualquer pelagem.",
     )
     price = models.DecimalField(
         "preço",
@@ -167,10 +141,10 @@ class ServicePrice(models.Model):
     class Meta:
         verbose_name = "preço de serviço"
         verbose_name_plural = "preços de serviço"
-        ordering = ["service", "species", "pet_size", "breed", "coat_type"]
+        ordering = ["service", "pet_size"]
         constraints = [
             models.UniqueConstraint(
-                fields=["service", "species", "pet_size", "breed", "coat_type"],
+                fields=["service", "pet_size"],
                 name="unique_service_price",
             ),
             models.CheckConstraint(
@@ -180,7 +154,7 @@ class ServicePrice(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.service} — {self.get_species_display()} / {self.price}"
+        return f"{self.service} — {self.get_pet_size_display()}: R$ {self.price}"
 
 
 class ServiceAddOn(models.Model):

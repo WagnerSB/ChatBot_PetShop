@@ -48,15 +48,12 @@ class ServiceAdmin(admin.ModelAdmin):
 class ServicePriceAdmin(admin.ModelAdmin):
     list_display = (
         "service",
-        "species",
         "pet_size",
-        "breed",
-        "coat_type",
         "price",
         "is_active",
     )
-    list_filter = ("service", "species", "pet_size", "is_active")
-    search_fields = ("service__name", "breed", "coat_type")
+    list_filter = ("service", "pet_size", "is_active")
+    search_fields = ("service__name",)
 
 
 @admin.register(ServiceAddOn)

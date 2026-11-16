@@ -28,8 +28,8 @@ raiz, e o catálogo inicial de produtos e serviços está modelado. Ainda não h
 fluxo de agendamentos, reservas ou pedidos.
 
 O catálogo fica em `app/core/models.py`: categorias e produtos (com estoque), serviços e preços por
-espécie/porte/raça/pelagem, adicionais de serviço e diárias de hotel. Disponibilidade, agendamentos,
-pagamentos e entrega ainda não foram modelados.
+porte para cães, adicionais de serviço e diárias de hotel. Disponibilidade, agendamentos, pagamentos
+e entrega ainda não foram modelados.
 
 | Caminho | Conteúdo |
 | --- | --- |

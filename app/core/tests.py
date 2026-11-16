@@ -65,10 +65,7 @@ class ServicePriceModelTests(TestCase):
     def test_duplicate_price_combination_is_rejected(self):
         price_data = {
             "service": self.service,
-            "species": "dog",
             "pet_size": "small",
-            "breed": "Poodle",
-            "coat_type": "longa",
         }
         ServicePrice.objects.create(price=Decimal("50.00"), **price_data)
 
@@ -130,10 +127,11 @@ class SeedCommandTests(TestCase):
 
         self.assertEqual(ProductCategory.objects.count(), 6)
         self.assertEqual(Service.objects.count(), 4)
-        self.assertEqual(ServicePrice.objects.count(), 12)
+        self.assertEqual(ServicePrice.objects.count(), 9)
         self.assertEqual(ServiceAddOn.objects.count(), 2)
         self.assertEqual(Product.objects.count(), 7)
         self.assertEqual(HotelRate.objects.count(), 2)
+        self.assertFalse(ServicePrice.objects.filter(pet_size="").exists())
 
         product = Product.objects.get(name="Ração Premium Frango 15 kg")
         self.assertTrue(product.is_available)
@@ -141,11 +139,20 @@ class SeedCommandTests(TestCase):
         add_on = ServiceAddOn.objects.get(name="Hidratação")
         self.assertEqual(add_on.services.count(), 2)
 
+        self.assertEqual(
+            HotelRate.objects.get(pet_size=HotelSize.SMALL).daily_price,
+            Decimal("120.00"),
+        )
+        self.assertEqual(
+            HotelRate.objects.get(pet_size=HotelSize.MEDIUM).daily_price,
+            Decimal("150.00"),
+        )
+
         call_command("seed", stdout=StringIO())
 
         self.assertEqual(ProductCategory.objects.count(), 6)
         self.assertEqual(Service.objects.count(), 4)
-        self.assertEqual(ServicePrice.objects.count(), 12)
+        self.assertEqual(ServicePrice.objects.count(), 9)
         self.assertEqual(ServiceAddOn.objects.count(), 2)
         self.assertEqual(Product.objects.count(), 7)
         self.assertEqual(HotelRate.objects.count(), 2)

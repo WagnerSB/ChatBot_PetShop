@@ -4,7 +4,8 @@ Os produtos, marcas, preços e estoques abaixo são fictícios e servem apenas p
 desenvolvimento e testes. Ajuste os valores pelo Django Admin antes de usar o
 sistema com dados reais.
 
-O comando é idempotente: registros existentes não são duplicados nem alterados.
+O comando é idempotente: registros existentes não são duplicados. As diárias de
+hotel são atualizadas com os valores de demonstração a cada execução.
 """
 
 from decimal import Decimal
@@ -16,7 +17,6 @@ from core.models import (
     HotelRate,
     HotelSize,
     PetSize,
-    PetSpecies,
     Product,
     ProductCategory,
     Service,
@@ -41,18 +41,15 @@ SERVICES = [
 ]
 
 SERVICE_PRICES = [
-    ("Banho", PetSpecies.DOG, PetSize.SMALL, "", "", Decimal("50.00")),
-    ("Banho", PetSpecies.DOG, PetSize.MEDIUM, "", "", Decimal("70.00")),
-    ("Banho", PetSpecies.DOG, PetSize.LARGE, "", "", Decimal("90.00")),
-    ("Banho", PetSpecies.CAT, "", "", "", Decimal("70.00")),
-    ("Tosa", PetSpecies.DOG, PetSize.SMALL, "", "", Decimal("60.00")),
-    ("Tosa", PetSpecies.DOG, PetSize.MEDIUM, "", "", Decimal("80.00")),
-    ("Tosa", PetSpecies.DOG, PetSize.LARGE, "", "", Decimal("100.00")),
-    ("Tosa", PetSpecies.CAT, "", "", "", Decimal("80.00")),
-    ("Banho e tosa", PetSpecies.DOG, PetSize.SMALL, "", "", Decimal("100.00")),
-    ("Banho e tosa", PetSpecies.DOG, PetSize.MEDIUM, "", "", Decimal("130.00")),
-    ("Banho e tosa", PetSpecies.DOG, PetSize.LARGE, "", "", Decimal("160.00")),
-    ("Banho e tosa", PetSpecies.CAT, "", "", "", Decimal("120.00")),
+    ("Banho", PetSize.SMALL, Decimal("50.00")),
+    ("Banho", PetSize.MEDIUM, Decimal("70.00")),
+    ("Banho", PetSize.LARGE, Decimal("90.00")),
+    ("Tosa", PetSize.SMALL, Decimal("60.00")),
+    ("Tosa", PetSize.MEDIUM, Decimal("80.00")),
+    ("Tosa", PetSize.LARGE, Decimal("100.00")),
+    ("Banho e tosa", PetSize.SMALL, Decimal("100.00")),
+    ("Banho e tosa", PetSize.MEDIUM, Decimal("130.00")),
+    ("Banho e tosa", PetSize.LARGE, Decimal("160.00")),
 ]
 
 ADD_ONS = [
@@ -146,8 +143,8 @@ PRODUCTS = [
 ]
 
 HOTEL_RATES = [
-    (HotelSize.SMALL, Decimal("90.00")),
-    (HotelSize.MEDIUM, Decimal("120.00")),
+    (HotelSize.SMALL, Decimal("120.00")),
+    (HotelSize.MEDIUM, Decimal("150.00")),
 ]
 
 
@@ -185,13 +182,10 @@ class Command(BaseCommand):
             if was_created:
                 created["services"] += 1
 
-        for service_name, species, pet_size, breed, coat_type, price in SERVICE_PRICES:
+        for service_name, pet_size, price in SERVICE_PRICES:
             _, was_created = ServicePrice.objects.get_or_create(
                 service=services[service_name],
-                species=species,
                 pet_size=pet_size,
-                breed=breed,
-                coat_type=coat_type,
                 defaults={"price": price},
             )
             if was_created:
@@ -228,7 +222,7 @@ class Command(BaseCommand):
                 created["products"] += 1
 
         for pet_size, daily_price in HOTEL_RATES:
-            _, was_created = HotelRate.objects.get_or_create(
+            _, was_created = HotelRate.objects.update_or_create(
                 pet_size=pet_size,
                 is_active=True,
                 defaults={"daily_price": daily_price},

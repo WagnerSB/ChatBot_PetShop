@@ -127,3 +127,7 @@ Uma tarefa só está concluída quando:
 - [ ] as verificações disponíveis foram executadas ou declaradas como inexistentes;
 - [ ] `registros/alteracoes.md` recebeu a entrada correspondente;
 - [ ] `AGENTS.md` foi atualizado se comandos, stack ou estrutura mudaram.
+
+# Referências
+
+Caso necessário, as regras de negócio devem ser acessadas no arquivo "docs/regras_negocio_pet_shop.md"

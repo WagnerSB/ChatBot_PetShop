@@ -264,6 +264,49 @@ class GeminiBrainTests(SimpleTestCase):
         self.assertEqual(turn.text, "Um instante.")
         self.assertEqual(turn.tool_calls, [ToolCall("consultar_hotel", {"x": 1})])
 
+    def test_preserves_thought_signature_when_returning_tool_call(self):
+        from google.genai import types
+
+        call = types.Part.from_function_call(
+            name="consultar_produtos",
+            args={"categoria": "Brinquedos"},
+        )
+        call.thought_signature = b"assinatura-do-modelo"
+        content = types.Content(role="model", parts=[call])
+        response = SimpleNamespace(
+            candidates=[SimpleNamespace(content=content)],
+        )
+
+        turn = GeminiBrain._to_turn(response)
+
+        self.assertIs(turn.raw, content)
+        self.assertEqual(turn.raw.parts[0].thought_signature, b"assinatura-do-modelo")
+
+        contents = GeminiBrain._to_contents(
+            [
+                {
+                    "role": "model",
+                    "text": "",
+                    "tool_calls": [
+                        {"name": "consultar_produtos", "args": {}},
+                    ],
+                    "raw": turn.raw,
+                },
+                {
+                    "role": "tool",
+                    "name": "consultar_produtos",
+                    "result": {"produtos": []},
+                },
+            ],
+            types,
+        )
+
+        self.assertIs(contents[0], content)
+        self.assertEqual(
+            contents[0].parts[0].thought_signature,
+            b"assinatura-do-modelo",
+        )
+
     def test_converts_transcript_to_gemini_contents(self):
         from google.genai import types
 

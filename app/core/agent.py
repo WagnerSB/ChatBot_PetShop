@@ -497,4 +497,8 @@ class GeminiBrain:
             elif getattr(part, "text", None):
                 text_parts.append(part.text)
 
-        return Turn(text="".join(text_parts).strip(), tool_calls=tool_calls)
+        return Turn(
+            text="".join(text_parts).strip(),
+            tool_calls=tool_calls,
+            raw=candidate.content if candidate and candidate.content else None,
+        )

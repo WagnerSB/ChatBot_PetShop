@@ -188,3 +188,17 @@
 - `README.md` — adicionada a seção "Atendente no console".
 - `AGENTS.md` — atualizados stack, estado do agente, estrutura e comando `chat`.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-23 19:22] - Correção da assinatura de chamadas de ferramenta do Gemini
+
+**Descrição:**
+- Corrigido `GeminiBrain._to_turn` para preencher `Turn.raw` com o `candidate.content` original da resposta.
+- Com isso, o histórico reenvia as chamadas de ferramenta com a `thought_signature`, evitando o erro `400 INVALID_ARGUMENT` do Gemini 3 na segunda rodada de ferramentas.
+- Adicionado teste de regressão que simula uma resposta com `thought_signature`, confirma a preservação em `Turn.raw` e verifica que `_to_contents` reenvia o conteúdo original.
+- Verificações executadas: `manage.py test core.test_agent` com 22 testes aprovados e `manage.py test` com 37 testes aprovados.
+- Tentativas de validação real ficaram bloqueadas pelo provedor: `gemini-3.5-flash` retornou 503 `UNAVAILABLE` e depois 504 `DEADLINE_EXCEEDED`; `gemini-3.8-flash` retornou 504; `gemini-2.5-flash` retornou 404 por não estar mais disponível para novos usuários. A correção foi validada pelo teste de regressão, mas a confirmação em conversa real ainda depende de o provedor voltar a responder.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — `_to_turn` agora preserva o conteúdo bruto da resposta, incluindo a assinatura das chamadas.
+- `app/core/test_agent.py` — adicionado teste de regressão da `thought_signature`.
+- `registros/alteracoes.md` — esta entrada.

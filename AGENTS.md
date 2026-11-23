@@ -17,24 +17,30 @@ e consulta os dados de cada setor para propor atendimentos e agendamentos.
 
 - **Contexto completo:** [`proposta.md`](proposta.md) — curiosidade, pergunta de pesquisa, hipótese e cenário.
 - **Integrantes:** Frederico Parise Taufer, Leopoldo Neto Rodrigues, Wagner Schröer Bagatini.
-- **Stack:** Python 3.14 + Django 6.1, com SQLite em desenvolvimento.
+- **Stack:** Python 3.14 + Django 6.1, com SQLite em desenvolvimento. O agente usa o
+  Google Gemini pelo SDK oficial `google-genai`.
 - **Princípio central:** o agente **propõe**. Nenhum agendamento, reserva ou venda é efetivado sem
   aprovação humana explícita.
 
 ## 2. Estado atual e estrutura
 
 Projeto em fase de estruturação. O esqueleto Django já existe e responde `Hello, World!` na rota
-raiz, e o catálogo inicial de produtos e serviços está modelado. Ainda não há lógica do agente nem
-fluxo de agendamentos, reservas ou pedidos.
+raiz, e o catálogo inicial de produtos e serviços está modelado. O agente já conversa pelo console
+e consulta o catálogo, mas ainda não registra agendamentos, reservas ou pedidos no banco: ele apenas
+cria propostas pendentes de aprovação.
 
 O catálogo fica em `app/core/models.py`: categorias e produtos (com estoque), serviços e preços por
 porte para cães, adicionais de serviço e diárias de hotel. Os dados são expostos somente para leitura
-em `/api/v1/` (agregado `catalog/`, listas e detalhes). Disponibilidade, agendamentos, pagamentos e
-entrega ainda não foram modelados.
+em `/api/v1/` (agregado `catalog/`, listas e detalhes).
+
+O atendimento fica em `app/core/agent.py` (conversa, prompt e laço de ferramentas), com consultas em
+`app/core/catalog.py` e os canais em `app/core/channels/` (hoje, console). A integração com o Gemini
+é isolada em `GeminiBrain`; os testes usam um `Brain` simulado e não acessam a rede.
+Disponibilidade, agendamentos, pagamentos e entrega ainda não foram modelados.
 
 | Caminho | Conteúdo |
 | --- | --- |
-| `app/` | Projeto Django (`config/`) e app `core/` — modelos de catálogo, código do agente, ferramentas e integrações. |
+| `app/` | Projeto Django (`config/`) e app `core/` — modelos de catálogo, agente (`agent.py`), consultas (`catalog.py`) e canais de conversa (`channels/`). |
 | `skills/` | Skills / instruções de comportamento do agente. |
 | `artigos/` | Pesquisa, referências e material de apoio. |
 | `registros/` | Diário do projeto: `alteracoes.md` (histórico global) e um arquivo por integrante. |
@@ -72,6 +78,9 @@ cd app && ../.venv/bin/python manage.py createsuperuser
 
 # rodar a aplicação em http://127.0.0.1:8000/
 cd app && ../.venv/bin/python manage.py runserver
+
+# conversar com o atendente virtual no terminal (exige GEMINI_API_KEY no .env)
+cd app && ../.venv/bin/python manage.py chat
 
 # rodar os testes
 cd app && ../.venv/bin/python manage.py test

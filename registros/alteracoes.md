@@ -159,3 +159,32 @@
 - `README.md` — documentados os endpoints e o formato da API.
 - `AGENTS.md` — atualizado o estado do catálogo exposto pela API.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-23 18:59] - Agente de atendimento no console com Gemini
+
+**Descrição:**
+- Criado o núcleo do agente em `core/agent.py`, independente de canal: recebe a mensagem, mantém um histórico neutro, executa ferramentas de catálogo e devolve texto e propostas.
+- Ferramentas expostas ao modelo: `consultar_servicos`, `consultar_produtos`, `consultar_hotel`, `registrar_proposta` e `encaminhar_para_atendente`. As consultas leem somente registros ativos do banco.
+- O agente registra propostas com status `pendente`; nenhum agendamento, reserva ou pedido é gravado ou confirmado (RN22 e RN23). Reclamação, falta de informação ou pedido de atendimento humano geram uma proposta de `atendimento_humano`.
+- O prompt de sistema reúne as RN01–RN27 em formato curto: não inventar dados, pedir informações faltantes, tratar intenções separadamente, hotel apenas para porte pequeno/médio e nunca afirmar que algo foi concluído.
+- A integração com o Gemini ficou isolada em `GeminiBrain`, usando o SDK oficial `google-genai` e modelo configurável. A chave fica em `GEMINI_API_KEY` no `.env`; `GEMINI_MODEL` define o modelo (padrão `gemini-2.5-flash`).
+- Criado o canal de console `core/channels/console.py` e o comando `manage.py chat`, com `/ajuda`, `/limpar` e `/sair` e a renderização das propostas pendentes. Falhas de chave, rede ou cota viram mensagem amigável, sem encerrar a sessão.
+- Adicionada `google-genai==3.6.1` ao `requirements.txt`; a dependência foi escolhida por ser o SDK oficial do Gemini e necessária ao atendente.
+- A serialização que estava em `api_views.py` foi movida para `core/serializers.py` e passou a ser compartilhada pela API e pelas ferramentas do agente, sem alterar o formato JSON.
+- Verificações executadas: `manage.py check` sem problemas e `manage.py test` com 36 testes aprovados (15 anteriores e 21 novos). Os testes do agente usam um `Brain` simulado e não acessam a rede.
+- Limitação registrada: **não foi executada uma conversa real com o Gemini**, pois não há `GEMINI_API_KEY` no `.env` local. O comando foi verificado no caminho de chave ausente, em que exibe a orientação de configuração.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — criado com o agente, o prompt, as ferramentas, as propostas e o `GeminiBrain`.
+- `app/core/catalog.py` — criadas as consultas de produtos, serviços e hotel usadas pelas ferramentas.
+- `app/core/serializers.py` — criado com a serialização compartilhada do catálogo.
+- `app/core/api_views.py` — passou a importar a serialização; comportamento da API mantido.
+- `app/core/channels/__init__.py` e `app/core/channels/console.py` — criado o canal de console e a formatação das propostas.
+- `app/core/management/commands/chat.py` — criado o comando interativo `chat`.
+- `app/core/test_agent.py` — criados 21 testes de catálogo, agente, Gemini e console.
+- `app/config/settings.py` — adicionadas as variáveis `GEMINI_API_KEY` e `GEMINI_MODEL`.
+- `requirements.txt` — adicionada `google-genai==3.6.1`.
+- `.env.example` — documentadas `GEMINI_API_KEY` e `GEMINI_MODEL`.
+- `README.md` — adicionada a seção "Atendente no console".
+- `AGENTS.md` — atualizados stack, estado do agente, estrutura e comando `chat`.
+- `registros/alteracoes.md` — esta entrada.

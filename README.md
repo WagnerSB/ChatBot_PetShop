@@ -42,6 +42,27 @@ cd app && python manage.py seed
 O comando é idempotente e pode ser executado novamente sem duplicar registros. Os produtos,
 preços e estoques são fictícios; ajuste-os pelo admin antes de usar dados reais.
 
+## Atendente no console
+
+O agente conversa no terminal e consulta o catálogo do banco de dados. Para usar, informe uma chave
+do Google Gemini no `.env` (obtida em <https://aistudio.google.com/apikey>):
+
+```bash
+# .env
+GEMINI_API_KEY=sua-chave
+# opcional, padrão comentado no .env.example
+GEMINI_MODEL=gemini-3.5-flash
+```
+
+```bash
+cd app && python manage.py chat
+```
+
+Durante a conversa, `/ajuda` mostra os comandos, `/limpar` reinicia o histórico e `/sair` encerra.
+
+O agente apenas **propõe**: agendamentos, reservas e pedidos aparecem como propostas pendentes e não
+são gravados no banco. Nada é efetivado sem aprovação de um atendente humano.
+
 ## Atualizar um banco existente
 
 O `db.sqlite3` é local e não versionado; cada desenvolvedor mantém o seu. Depois de atualizar o

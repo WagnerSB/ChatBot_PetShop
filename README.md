@@ -61,7 +61,8 @@ cd app && python manage.py chat
 Durante a conversa, `/ajuda` mostra os comandos, `/limpar` reinicia o histórico e `/sair` encerra.
 
 O agente apenas **propõe**: agendamentos, reservas e pedidos aparecem como propostas pendentes e não
-são gravados no banco. Nada é efetivado sem aprovação de um atendente humano.
+são gravados no banco. Nada é efetivado sem aprovação de um atendente humano. Antes de registrar, ele
+apresenta um resumo e pede confirmação explícita ao cliente; datas passadas são recusadas.
 
 ## Atualizar um banco existente
 

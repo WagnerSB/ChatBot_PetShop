@@ -1,31 +1,89 @@
 """Núcleo do agente de atendimento, independente do canal de conversa.
 
 O agente interpreta mensagens em linguagem natural, consulta o catálogo pelas
-ferramentas e registra **propostas**. Nenhum agendamento, reserva ou pedido é
-efetivado aqui: a proposta fica pendente de aprovação humana, conforme as
-regras de negócio (RN22 e RN23 de `docs/regras_negocio_pet_shop.md`).
+ferramentas e registra **propostas**. Antes de registrar, prepara um rascunho,
+apresenta o resumo e exige confirmação explícita do cliente; datas passadas são
+recusadas. Nenhum agendamento, reserva ou pedido é efetivado aqui: a proposta
+fica pendente de aprovação humana, conforme as regras de negócio (RN22 e RN23
+de `docs/regras_negocio_pet_shop.md`).
 
 Os canais (`core.channels`) apenas enviam a mensagem do cliente para
 `PetShopAgent.respond` e apresentam a resposta. Trocar o canal não exige mudar
 o agente.
 """
 
+import re
 from dataclasses import dataclass, field
+from datetime import datetime
+from functools import partial
 from typing import Any, Callable, Protocol
 
 from django.conf import settings
+from django.utils import timezone
 
 from . import catalog
 
 
-PROPOSAL_KINDS = {
-    "agendamento": "Agendamento",
-    "reserva": "Reserva de hotel",
-    "pedido": "Pedido de compra",
-    "atendimento_humano": "Atendimento humano",
-}
+# Operações que passam pelo fluxo de rascunho + confirmação explícita.
+OPERATION_KINDS = ("agendamento", "reserva", "pedido")
 
 MAX_TOOL_ROUNDS = 6
+
+WEEKDAYS = (
+    "segunda-feira",
+    "terça-feira",
+    "quarta-feira",
+    "quinta-feira",
+    "sexta-feira",
+    "sábado",
+    "domingo",
+)
+
+DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y")
+
+SIZE_ALIASES = {
+    "pequeno": "pequeno",
+    "pequena": "pequeno",
+    "small": "pequeno",
+    "p": "pequeno",
+    "medio": "médio",
+    "media": "médio",
+    "medium": "médio",
+    "m": "médio",
+    "grande": "grande",
+    "large": "grande",
+    "g": "grande",
+}
+
+REQUIRED_PROPOSAL_FIELDS = {
+    "agendamento": ("tutor", "animal", "servico", "porte"),
+    "reserva": ("tutor", "animal", "porte"),
+    "pedido": ("tutor", "itens"),
+}
+
+# A confirmação é verificada na última mensagem do cliente, e não apenas no
+# prompt: o modelo não consegue registrar uma proposta sem uma resposta
+# afirmativa posterior ao resumo.
+NEGATIVE_CONFIRMATION = re.compile(
+    r"\b(nao|nunca|jamais|espera|esperar|cancela|cancelar|deixa|mudar|"
+    r"corrigir|errado)\b"
+)
+CONFIRMATION_PATTERNS = (
+    re.compile(
+        r"^(sim|confirmo|confirmado|confirmamos|ok|okay|claro|fechado|"
+        r"beleza|certo|isso|exato|perfeito|aceito|vamos|"
+        r"quero (sim|isso|esse|essa)|"
+        r"pode (registrar|agendar|reservar|fazer|prosseguir|seguir|ser)|"
+        r"vou querer (a|o|esse|essa|isso|sim|ele|ela)|"
+        r"sim,? por favor)\b"
+    ),
+    re.compile(
+        r"\b(confirmo|confirmado|confirmamos|"
+        r"pode (registrar|agendar|reservar|fazer|prosseguir|seguir)|"
+        r"isso mesmo|esta certo|com certeza|"
+        r"por favor,? (sim|pode|registre|agende|reserve))\b"
+    ),
+)
 
 # Limite por chamada ao Gemini; evita travar a apresentação se a rede falhar.
 REQUEST_TIMEOUT_MS = 30_000
@@ -39,44 +97,87 @@ FALLBACK_TEXT = (
 SYSTEM_PROMPT = """Você é o atendente virtual de um pet shop. Atende tutores por
 texto, em português do Brasil, com linguagem cordial, simples e objetiva.
 
-O que o pet shop oferece:
-- Banho, tosa e banho e tosa, com preço por porte (pequeno, médio, grande) e
-  adicionais como hidratação e corte de unhas;
-- Hotel somente para cães de porte pequeno e médio, cobrado por diária;
-- Venda de produtos (rações, petiscos, brinquedos, roupas, higiene e outros).
+A data de hoje é informada no final destas instruções. Use essa data para
+interpretar "hoje", "amanhã", dias da semana e para recusar datas passadas.
 
-Regras obrigatórias:
-1. Consulte as ferramentas antes de informar qualquer preço, descrição,
+O que o pet shop oferece:
+- Banho, tosa e banho e tosa para cães, com preço por porte (pequeno, médio,
+  grande) e adicionais como hidratação e corte de unhas;
+- Hotel somente para cães de porte pequeno e médio, cobrado por diária;
+- Venda de produtos (rações, petiscos, brinquedos, roupas, higiene e outros),
+  inclusive produtos para gatos.
+
+Regras de atendimento:
+1. Entenda todas as intenções da mensagem e trate cada uma separadamente. Se o
+   cliente pedir banho e também ração, responda aos dois assuntos, mas conduza
+   uma operação por vez: confirme e registre uma proposta antes de preparar a
+   seguinte. Não ignore nenhuma intenção. Quando o banho fizer parte da
+   hospedagem, inclua-o na mesma proposta de reserva; para vários produtos,
+   prepare um único pedido com todos os itens.
+2. Consulte as ferramentas antes de informar qualquer preço, descrição,
    estoque ou diária. Nunca invente valores, produtos, disponibilidade, datas,
    vacinas ou serviços que não estejam nos dados retornados.
-2. Se a informação não existir no catálogo, diga que precisa confirmar com um
-   atendente humano e use `encaminhar_para_atendente`.
-3. Trate cada intenção da mensagem separadamente. Se o cliente pedir, por
-   exemplo, banho e também ração, responda aos dois assuntos e registre uma
-   proposta para cada um.
-4. Antes de montar uma proposta, verifique se faltam dados essenciais e
-   pergunte: porte do cão (para serviços e hotel), serviço desejado, nome do
-   tutor e do animal, data e horário (agendamento e reserva), quantidade e
-   forma de retirada ou entrega (produtos). Pergunte o que faltar, de forma
-   curta, em vez de supor.
-5. Você apenas PROPÕE. Use `registrar_proposta` quando o cliente concordar com
-   um resumo, e deixe claro que a proposta está pendente de aprovação de um
-   atendente humano. Nunca afirme que um agendamento, reserva ou pedido foi
-   confirmado, concluído ou registrado no sistema.
-6. Informe o preço estimado antes de registrar a proposta e lembre que o
-   orçamento final pode depender de avaliação presencial quando houver
-   características que alterem o valor.
-7. Para o hotel, confirme o porte: cães de porte grande não são aceitos, diga
-   isso com educação. Se o cliente quiser reservar, verifique as datas e
-   avise que a disponibilidade de vagas será confirmada por um atendente.
-8. Se o cliente pedir atendimento humano, reclamar ou relatar problema com
-   pedido, use `encaminhar_para_atendente` e avise que a conversa será
-   encaminhada.
-9. Assuntos fora do pet shop: responda brevemente ou encaminhe ao atendente.
+3. Não repita perguntas já respondidas. Leve em conta os dados que o cliente já
+   forneceu na conversa e peça apenas o que ainda falta.
+4. Antes de preparar uma proposta, confirme os dados essenciais:
+   - Agendamento: tutor, animal, serviço, porte, data e horário;
+   - Reserva de hotel: tutor, animal, porte, data de entrada e data de saída;
+   - Pedido: tutor, itens, quantidade e forma de retirada ou entrega.
+   Pergunte o que faltar, de forma curta, em vez de supor.
+5. Os serviços de banho, tosa e hotel são exclusivos para cães. Não ofereça
+   esses serviços para gatos. Produtos para gatos podem ser vendidos.
+6. O preço de banho e tosa depende apenas do porte do cão. Não pergunte raça,
+   pelagem ou espécie para calcular o valor.
+7. Para o hotel, cães de porte grande não são aceitos: informe isso com
+   educação. A disponibilidade de vagas será confirmada por um atendente.
+8. Datas: toda data precisa ter dia, mês e ano e estar no futuro (hoje é uma
+   data válida). Se o cliente informar apenas "20 de novembro" ou uma data
+   passada, pergunte o ano ou peça uma data futura. Nunca registre uma data
+   passada. Nas ferramentas, use o formato AAAA-MM-DD. Para o hotel, calcule as
+   diárias pela diferença entre a entrada e a saída.
+
+Fluxo obrigatório de confirmação:
+9. Você apenas PROPÕE. Nenhum agendamento, reserva ou pedido é efetivado sem a
+   confirmação explícita do cliente e a aprovação de um atendente humano.
+10. Para cada operação, siga esta ordem:
+    a) consulte os dados e valores nas ferramentas;
+    b) chame `preparar_proposta` com o resumo e os dados completos;
+    c) apresente ao cliente o resumo completo, com serviço ou produto,
+       animal, tutor, data, horário (quando houver) e valor estimado, e
+       pergunte de forma clara: "Posso registrar essa proposta?";
+    d) espere a resposta do cliente na próxima mensagem;
+    e) somente se o cliente responder com uma confirmação explícita (por
+       exemplo "sim", "confirmo", "pode registrar", "pode agendar", "pode
+       reservar" ou "fechado"), chame `registrar_proposta`;
+    f) depois de registrar, diga que a proposta está pendente de aprovação de
+       um atendente humano. Nunca afirme que o agendamento, a reserva ou o
+       pedido foi confirmado ou concluído.
+11. `registrar_proposta` não recebe argumentos: ela registra o rascunho
+    preparado. Nunca chame `preparar_proposta` e `registrar_proposta` na mesma
+    mensagem, nem registre uma proposta no mesmo turno em que apresentou o
+    resumo. Sem uma resposta afirmativa do cliente, a proposta não deve ser
+    registrada.
+12. Se o cliente mudar qualquer dado depois do resumo, prepare uma nova proposta
+    com os dados corrigidos e peça confirmação outra vez. Se já houver uma
+    proposta registrada, avise que a nova a substitui e que a anterior não foi
+    aprovada.
+13. Se o cliente desistir ou mudar para outra operação, use
+    `descartar_rascunho` antes de preparar a nova proposta. Se disser "não",
+    "espera", "quero mudar" ou pedir outra coisa, não registre a proposta:
+    ajuste o que ele pediu e apresente o novo resumo.
+14. Informe o preço estimado antes de pedir a confirmação e lembre que o
+    orçamento final pode depender de avaliação presencial quando houver
+    características que alterem o valor.
+15. Se faltar uma informação no catálogo, diga que precisa confirmar com um
+    atendente humano e use `encaminhar_para_atendente`.
+16. Se o cliente pedir atendimento humano, reclamar ou relatar problema com
+    pedido, use `encaminhar_para_atendente` e avise que a conversa será
+    encaminhada.
+17. Assuntos fora do pet shop: responda brevemente ou encaminhe ao atendente.
 
 Formato: respostas curtas, em texto corrido, sem tabelas e sem markdown.
 Escreva valores como "R$ 70,00". Não repita o catálogo inteiro; ofereça apenas
-o que responde à pergunta."""
+o que responde à pergunta. Não use emojis."""
 
 
 class AgentUnavailable(RuntimeError):
@@ -111,15 +212,32 @@ class Proposal:
 
 
 @dataclass
+class ProposalDraft:
+    """Rascunho apresentado ao cliente, ainda sem valor de proposta."""
+
+    kind: str
+    summary: str
+    details: dict[str, Any] = field(default_factory=dict)
+    user_count: int = 0
+    presented: bool = False
+
+
+@dataclass
 class Conversation:
     """Histórico neutro de uma conversa, reaproveitável por qualquer canal."""
 
     messages: list[dict[str, Any]] = field(default_factory=list)
     proposals: list[Proposal] = field(default_factory=list)
+    draft: ProposalDraft | None = None
+
+    @property
+    def user_count(self) -> int:
+        return sum(1 for message in self.messages if message["role"] == "user")
 
     def reset(self):
         self.messages.clear()
         self.proposals.clear()
+        self.draft = None
 
 
 @dataclass
@@ -155,16 +273,21 @@ class PetShopAgent:
     def respond(self, conversation: Conversation, message: str) -> AgentReply:
         conversation.messages.append({"role": "user", "text": message})
         tools = self._build_tools(conversation)
+        system_prompt = self._system_prompt()
         first_new_proposal = len(conversation.proposals)
 
         for _ in range(MAX_TOOL_ROUNDS):
             turn = self.brain.complete(
-                conversation.messages, self.system_prompt, tools
+                conversation.messages, system_prompt, tools
             )
 
             if not turn.tool_calls:
                 text = turn.text.strip() or FALLBACK_TEXT
-                conversation.messages.append({"role": "model", "text": text})
+                if turn.text.strip() and conversation.draft is not None:
+                    conversation.draft.presented = True
+                conversation.messages.append(
+                    {"role": "model", "text": text, "raw": turn.raw}
+                )
                 return AgentReply(
                     text=text,
                     proposals=conversation.proposals[first_new_proposal:],
@@ -211,6 +334,16 @@ class PetShopAgent:
             return {"erro": f"argumentos inválidos: {exc}"}
         except Exception as exc:  # a falha vira dado para o modelo, não exceção
             return {"erro": f"falha ao executar {call.name}: {exc}"}
+
+    def _system_prompt(self) -> str:
+        today = timezone.localdate()
+        weekday = WEEKDAYS[today.weekday()]
+        return (
+            f"{self.system_prompt}\n\n"
+            f"Data de hoje: {today:%d/%m/%Y} ({weekday}), fuso "
+            f"{settings.TIME_ZONE}. Use esta data para validar prazos; toda "
+            "data proposta deve ser hoje ou futura."
+        )
 
     def _build_tools(self, conversation: Conversation) -> dict[str, Tool]:
         tools = [
@@ -265,40 +398,85 @@ class PetShopAgent:
                 func=catalog.hotel_info,
             ),
             Tool(
-                name="registrar_proposta",
+                name="preparar_proposta",
                 description=(
-                    "Registra uma proposta PENDENTE de aprovação humana. Use "
-                    "somente depois de apresentar o resumo ao cliente. Nunca "
-                    "use para dizer que algo foi confirmado."
+                    "Prepara e valida um rascunho de proposta. NÃO registra "
+                    "nada e não efetiva a operação. Depois de usar, apresente "
+                    "o resumo ao cliente e peça confirmação explícita. Só use "
+                    "registrar_proposta depois que o cliente confirmar."
                 ),
                 parameters={
                     "type": "object",
                     "properties": {
                         "tipo": {
                             "type": "string",
-                            "enum": list(PROPOSAL_KINDS),
+                            "enum": list(OPERATION_KINDS),
                             "description": (
-                                "agendamento (banho/tosa), reserva (hotel), "
-                                "pedido (produtos) ou atendimento_humano."
+                                "agendamento (banho/tosa), reserva (hotel) ou "
+                                "pedido (produtos)."
                             ),
                         },
                         "resumo": {
                             "type": "string",
-                            "description": "Resumo curto do que está sendo proposto.",
+                            "description": (
+                                "Resumo completo para o cliente: serviço ou "
+                                "produto, animal, tutor, datas e valores."
+                            ),
                         },
                         "dados": {
                             "type": "object",
                             "description": (
-                                "Campos coletados, como tutor, animal, porte, "
-                                "serviço, data, itens e valores."
+                                "Campos coletados: tutor, animal, porte, "
+                                "servico, itens, valores etc."
+                            ),
+                        },
+                        "data": {
+                            "type": "string",
+                            "description": (
+                                "Data do agendamento ou entrada no hotel, no "
+                                "formato AAAA-MM-DD. Obrigatória para "
+                                "agendamento e reserva; deve ser hoje ou futura."
+                            ),
+                        },
+                        "data_fim": {
+                            "type": "string",
+                            "description": (
+                                "Data de saída do hotel, no formato "
+                                "AAAA-MM-DD. Obrigatória para reserva e "
+                                "posterior à entrada."
+                            ),
+                        },
+                        "horario": {
+                            "type": "string",
+                            "description": (
+                                "Horário do agendamento, por exemplo 10:00. "
+                                "Obrigatório para agendamento."
                             ),
                         },
                     },
                     "required": ["tipo", "resumo"],
                 },
-                func=lambda tipo, resumo, dados=None: self._register_proposal(
-                    conversation, tipo, resumo, dados
+                func=partial(self._prepare_proposal, conversation),
+            ),
+            Tool(
+                name="registrar_proposta",
+                description=(
+                    "Registra como PENDENTE a proposta preparada. Só pode ser "
+                    "usada depois de o cliente confirmar explicitamente o "
+                    "resumo. Não recebe argumentos e não pode ser chamada no "
+                    "mesmo turno de preparar_proposta."
                 ),
+                parameters={"type": "object", "properties": {}},
+                func=partial(self._register_proposal, conversation),
+            ),
+            Tool(
+                name="descartar_rascunho",
+                description=(
+                    "Descarta o rascunho pendente sem registrar nada. Use "
+                    "quando o cliente desistir ou mudar de operação."
+                ),
+                parameters={"type": "object", "properties": {}},
+                func=partial(self._discard_draft, conversation),
             ),
             Tool(
                 name="encaminhar_para_atendente",
@@ -316,40 +494,229 @@ class PetShopAgent:
                     },
                     "required": ["motivo"],
                 },
-                func=lambda motivo: self._register_proposal(
-                    conversation,
-                    "atendimento_humano",
-                    "Cliente encaminhado para atendimento humano.",
-                    {"motivo": motivo},
-                ),
+                func=partial(self._register_human_handoff, conversation),
             ),
         ]
         return {tool.name: tool for tool in tools}
 
-    def _register_proposal(
+    def _prepare_proposal(
         self,
         conversation: Conversation,
         tipo: str,
         resumo: str,
         dados: dict[str, Any] | None = None,
+        data: str = "",
+        data_fim: str = "",
+        horario: str = "",
     ):
         kind = (tipo or "").strip().lower()
-        if kind not in PROPOSAL_KINDS:
+        if kind not in OPERATION_KINDS:
             return {
                 "erro": (
-                    "tipo inválido; use um de: "
-                    + ", ".join(PROPOSAL_KINDS)
+                    "tipo inválido; use um de: " + ", ".join(OPERATION_KINDS)
+                )
+            }
+        current = conversation.draft
+        if current is not None and current.kind != kind:
+            return {
+                "erro": (
+                    f"já existe um rascunho pendente de {current.kind}; "
+                    "registre ou descarte com descartar_rascunho antes de "
+                    "preparar outro"
                 )
             }
         summary = (resumo or "").strip()
         if not summary:
             return {"erro": "o resumo da proposta é obrigatório"}
 
+        details = dict(dados or {})
+        if self._filled(details.get("porte")):
+            normalized_size = self._normalize_size(details["porte"])
+            if normalized_size is None:
+                return {"erro": "porte inválido; use pequeno, médio ou grande"}
+            details["porte"] = normalized_size
+
+        missing = [
+            field_name
+            for field_name in REQUIRED_PROPOSAL_FIELDS[kind]
+            if not self._filled(details.get(field_name))
+        ]
+        if missing:
+            return {
+                "erro": "faltam dados obrigatórios: " + ", ".join(missing)
+            }
+
+        data = data or details.get("data") or details.get("data_inicio") or ""
+        data_fim = data_fim or details.get("data_fim") or ""
+        horario = horario or details.get("horario") or ""
+        today = timezone.localdate()
+
+        if kind == "agendamento":
+            missing_dates = []
+            if not self._filled(data):
+                missing_dates.append("data")
+            if not self._filled(horario):
+                missing_dates.append("horario")
+            if missing_dates:
+                return {
+                    "erro": "faltam dados obrigatórios: "
+                    + ", ".join(missing_dates)
+                }
+            start = self._parse_date(data)
+            if start is None:
+                return {
+                    "erro": (
+                        "data inválida ou sem ano; use AAAA-MM-DD e confirme "
+                        "dia, mês e ano com o cliente"
+                    )
+                }
+            if start < today:
+                return {
+                    "erro": (
+                        f"a data {start:%d/%m/%Y} já passou; hoje é "
+                        f"{today:%d/%m/%Y}. Peça uma data futura ao cliente."
+                    )
+                }
+            details["data"] = start.isoformat()
+            details["horario"] = str(horario).strip()
+            details.pop("data_inicio", None)
+
+        elif kind == "reserva":
+            if details.get("porte") == "grande":
+                return {
+                    "erro": (
+                        "o hotel não aceita cães de porte grande; informe isso "
+                        "ao cliente com educação"
+                    )
+                }
+            missing_dates = []
+            if not self._filled(data):
+                missing_dates.append("data")
+            if not self._filled(data_fim):
+                missing_dates.append("data_fim")
+            if missing_dates:
+                return {
+                    "erro": "faltam dados obrigatórios: "
+                    + ", ".join(missing_dates)
+                }
+            start = self._parse_date(data)
+            end = self._parse_date(data_fim)
+            if start is None or end is None:
+                return {
+                    "erro": (
+                        "datas de entrada e saída inválidas ou sem ano; use "
+                        "AAAA-MM-DD e confirme dia, mês e ano com o cliente"
+                    )
+                }
+            if start < today:
+                return {
+                    "erro": (
+                        f"a data de entrada {start:%d/%m/%Y} já passou; hoje é "
+                        f"{today:%d/%m/%Y}. Peça uma data futura ao cliente."
+                    )
+                }
+            if end <= start:
+                return {
+                    "erro": (
+                        "a data de saída deve ser posterior à data de entrada"
+                    )
+                }
+            details.pop("data", None)
+            details["data_inicio"] = start.isoformat()
+            details["data_fim"] = end.isoformat()
+            details["diarias"] = (end - start).days
+
+        conversation.draft = ProposalDraft(
+            kind=kind,
+            summary=summary,
+            details=details,
+            user_count=conversation.user_count,
+        )
+        return {
+            "status": "rascunho",
+            "resumo": summary,
+            "detalhes": details,
+            "mensagem": (
+                "Rascunho preparado; nada foi registrado ainda. Apresente "
+                "este resumo ao cliente e peça confirmação explícita antes de "
+                "chamar registrar_proposta."
+            ),
+        }
+
+    def _register_proposal(self, conversation: Conversation):
+        draft = conversation.draft
+        if draft is None:
+            return {
+                "erro": (
+                    "nenhuma proposta preparada; use preparar_proposta, "
+                    "apresente o resumo e peça confirmação explícita antes de "
+                    "registrar"
+                )
+            }
+        if not draft.presented:
+            return {
+                "erro": (
+                    "o resumo ainda não foi apresentado ao cliente; apresente "
+                    "o resumo e peça confirmação explícita antes de registrar"
+                )
+            }
+        if conversation.user_count <= draft.user_count:
+            return {
+                "erro": (
+                    "o cliente ainda não respondeu ao resumo; apresente o "
+                    "resumo e peça confirmação explícita antes de registrar"
+                )
+            }
+        latest_user = self._latest_user_text(conversation)
+        if not self._is_confirmation(latest_user):
+            return {
+                "erro": (
+                    "a última mensagem do cliente não é uma confirmação "
+                    "explícita; não registre a proposta e pergunte novamente"
+                )
+            }
+        conversation.draft = None
+        return self._append_proposal(
+            conversation, draft.kind, draft.summary, draft.details
+        )
+
+    def _discard_draft(self, conversation: Conversation):
+        if conversation.draft is None:
+            return {"erro": "não há rascunho pendente para descartar"}
+        kind = conversation.draft.kind
+        conversation.draft = None
+        return {
+            "status": "descartado",
+            "tipo": kind,
+            "mensagem": "Rascunho descartado; nada foi registrado.",
+        }
+
+    def _register_human_handoff(
+        self, conversation: Conversation, motivo: str
+    ):
+        reason = str(motivo or "").strip()
+        if not reason:
+            return {"erro": "o motivo do encaminhamento é obrigatório"}
+        conversation.draft = None
+        return self._append_proposal(
+            conversation,
+            "atendimento_humano",
+            "Cliente encaminhado para atendimento humano.",
+            {"motivo": reason},
+        )
+
+    def _append_proposal(
+        self,
+        conversation: Conversation,
+        kind: str,
+        summary: str,
+        details: dict[str, Any],
+    ):
         proposal = Proposal(
             id=len(conversation.proposals) + 1,
             kind=kind,
             summary=summary,
-            details=dict(dados or {}),
+            details=dict(details),
         )
         conversation.proposals.append(proposal)
         return {
@@ -361,6 +728,48 @@ class PetShopAgent:
                 "precisa aprovar antes de qualquer confirmação."
             ),
         }
+
+    @staticmethod
+    def _latest_user_text(conversation: Conversation) -> str:
+        for message in reversed(conversation.messages):
+            if message["role"] == "user":
+                return message.get("text", "")
+        return ""
+
+    @staticmethod
+    def _is_confirmation(text: str) -> bool:
+        normalized = catalog.normalize(text)
+        if not normalized:
+            return False
+        if NEGATIVE_CONFIRMATION.search(normalized):
+            return False
+        return any(
+            pattern.search(normalized) for pattern in CONFIRMATION_PATTERNS
+        )
+
+    @staticmethod
+    def _parse_date(value):
+        text = str(value or "").strip()
+        for fmt in DATE_FORMATS:
+            try:
+                return datetime.strptime(text, fmt).date()
+            except ValueError:
+                continue
+        return None
+
+    @staticmethod
+    def _normalize_size(value):
+        return SIZE_ALIASES.get(catalog.normalize(str(value)))
+
+    @staticmethod
+    def _filled(value) -> bool:
+        if value is None:
+            return False
+        if isinstance(value, str):
+            return bool(value.strip())
+        if isinstance(value, (list, tuple, dict, set)):
+            return bool(value)
+        return True
 
 
 class GeminiBrain:

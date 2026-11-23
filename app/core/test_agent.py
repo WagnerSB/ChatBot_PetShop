@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from . import catalog
 from .agent import (
@@ -27,6 +29,10 @@ from .models import (
     ServiceAddOn,
     ServicePrice,
 )
+
+
+def future_date(days=7):
+    return (timezone.localdate() + timedelta(days=days)).isoformat()
 
 
 class ScriptedBrain:
@@ -155,31 +161,438 @@ class AgentTests(TestCase):
         self.assertEqual(tool_message["name"], "consultar_hotel")
         self.assertIn("diarias", tool_message["result"])
 
-    def test_proposal_is_registered_as_pending(self):
+    def test_proposal_is_registered_only_after_explicit_confirmation(self):
+        data = future_date()
         brain = ScriptedBrain(
             Turn(
                 tool_calls=[
                     ToolCall(
-                        "registrar_proposta",
+                        "preparar_proposta",
                         {
                             "tipo": "agendamento",
-                            "resumo": "Banho para Mel, sábado às 10h.",
-                            "dados": {"tutor": "Ana", "porte": "pequeno"},
+                            "resumo": f"Banho para Mel em {data} às 10:00.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "horario": "10:00",
                         },
                     )
                 ]
             ),
-            Turn(text="Deixei a proposta registrada. Um atendente confirma."),
+            Turn(text="Posso registrar essa proposta?"),
+            Turn(tool_calls=[ToolCall("registrar_proposta")]),
+            Turn(text="Proposta registrada como pendente."),
         )
+        agent = PetShopAgent(brain=brain)
         conversation = Conversation()
 
-        reply = PetShopAgent(brain=brain).respond(conversation, "pode agendar")
+        first = agent.respond(conversation, "quero agendar banho para a Mel")
+
+        self.assertEqual(first.proposals, [])
+        self.assertEqual(conversation.proposals, [])
+        self.assertIsNotNone(conversation.draft)
+        self.assertIn("Posso registrar", first.text)
+
+        second = agent.respond(conversation, "sim, pode registrar")
 
         self.assertEqual(len(conversation.proposals), 1)
         proposal = conversation.proposals[0]
         self.assertEqual(proposal.kind, "agendamento")
         self.assertEqual(proposal.status, "pendente")
-        self.assertEqual(reply.proposals, [proposal])
+        self.assertEqual(proposal.details["data"], data)
+        self.assertEqual(proposal.details["horario"], "10:00")
+        self.assertEqual(second.proposals, [proposal])
+        self.assertIsNone(conversation.draft)
+
+    def test_proposal_cannot_be_registered_in_the_same_turn(self):
+        data = future_date()
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "reserva",
+                            "resumo": "Hotel para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "data_fim": future_date(10),
+                        },
+                    ),
+                    ToolCall("registrar_proposta"),
+                ]
+            ),
+            Turn(text="Preciso da sua confirmação para registrar."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero reservar")
+
+        self.assertEqual(conversation.proposals, [])
+        self.assertIsNotNone(conversation.draft)
+        self.assertIn(
+            "ainda não foi apresentado",
+            conversation.messages[3]["result"]["erro"],
+        )
+
+    def test_draft_is_not_confirmable_if_summary_was_not_presented(self):
+        data = future_date()
+
+        class FailingBrain:
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, messages, system_prompt, tools):
+                self.calls += 1
+                if self.calls == 1:
+                    return Turn(
+                        tool_calls=[
+                            ToolCall(
+                                "preparar_proposta",
+                                {
+                                    "tipo": "agendamento",
+                                    "resumo": "Banho para Mel.",
+                                    "dados": {
+                                        "tutor": "Ana",
+                                        "animal": "Mel",
+                                        "servico": "Banho",
+                                        "porte": "pequeno",
+                                    },
+                                    "data": data,
+                                    "horario": "10:00",
+                                },
+                            )
+                        ]
+                    )
+                raise AgentUnavailable("falha de rede")
+
+        conversation = Conversation()
+        with self.assertRaises(AgentUnavailable):
+            PetShopAgent(brain=FailingBrain()).respond(
+                conversation, "quero banho"
+            )
+
+        self.assertIsNotNone(conversation.draft)
+        self.assertFalse(conversation.draft.presented)
+
+        brain = ScriptedBrain(
+            Turn(tool_calls=[ToolCall("registrar_proposta")]),
+            Turn(text="Preciso apresentar o resumo antes."),
+        )
+        PetShopAgent(brain=brain).respond(conversation, "sim")
+
+        self.assertEqual(conversation.proposals, [])
+        self.assertIn(
+            "ainda não foi apresentado",
+            conversation.messages[-2]["result"]["erro"],
+        )
+
+    def test_proposal_is_not_registered_without_explicit_confirmation(self):
+        data = future_date()
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "horario": "10:00",
+                        },
+                    )
+                ]
+            ),
+            Turn(text="Posso registrar?"),
+            Turn(tool_calls=[ToolCall("registrar_proposta")]),
+            Turn(text="Preciso de um sim ou não."),
+        )
+        agent = PetShopAgent(brain=brain)
+        conversation = Conversation()
+
+        agent.respond(conversation, "quero banho")
+        agent.respond(conversation, "quanto custa a tosa?")
+
+        self.assertEqual(conversation.proposals, [])
+        self.assertIsNotNone(conversation.draft)
+        self.assertIn(
+            "não é uma confirmação explícita",
+            conversation.messages[6]["result"]["erro"],
+        )
+
+    def test_past_date_is_rejected(self):
+        past = (timezone.localdate() - timedelta(days=1)).isoformat()
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": past,
+                            "horario": "10:00",
+                        },
+                    )
+                ]
+            ),
+            Turn(text="Preciso de uma data futura."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero banho")
+
+        self.assertEqual(conversation.proposals, [])
+        self.assertIsNone(conversation.draft)
+        self.assertIn("já passou", conversation.messages[2]["result"]["erro"])
+
+    def test_hotel_rejects_large_size(self):
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "reserva",
+                            "resumo": "Hotel para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "porte": "grande",
+                            },
+                            "data": future_date(),
+                            "data_fim": future_date(10),
+                        },
+                    )
+                ]
+            ),
+            Turn(text="O hotel não aceita porte grande."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero reservar")
+
+        self.assertEqual(conversation.proposals, [])
+        self.assertIsNone(conversation.draft)
+        self.assertIn(
+            "porte grande", conversation.messages[2]["result"]["erro"]
+        )
+
+    def test_hotel_counts_the_daily_rate_period(self):
+        data = future_date()
+        data_fim = future_date(10)
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "reserva",
+                            "resumo": "Hotel para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "data_fim": data_fim,
+                        },
+                    )
+                ]
+            ),
+            Turn(text="Posso registrar?"),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero reservar")
+
+        self.assertIsNotNone(conversation.draft)
+        self.assertEqual(conversation.draft.details["diarias"], 3)
+        self.assertEqual(conversation.draft.details["data_inicio"], data)
+        self.assertEqual(conversation.draft.details["data_fim"], data_fim)
+
+    def test_preparing_another_kind_requires_discarding(self):
+        data = future_date()
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "reserva",
+                            "resumo": "Hotel para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "data_fim": future_date(10),
+                        },
+                    ),
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "horario": "10:00",
+                        },
+                    ),
+                ]
+            ),
+            Turn(text="Vou cuidar de uma operação por vez."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero hotel e banho")
+
+        self.assertEqual(conversation.draft.kind, "reserva")
+        self.assertIn(
+            "já existe um rascunho pendente",
+            conversation.messages[3]["result"]["erro"],
+        )
+
+    def test_discard_clears_the_draft(self):
+        data = future_date()
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "reserva",
+                            "resumo": "Hotel para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "data_fim": future_date(10),
+                        },
+                    ),
+                    ToolCall("descartar_rascunho"),
+                ]
+            ),
+            Turn(text="Rascunho descartado."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero reservar")
+
+        self.assertIsNone(conversation.draft)
+        self.assertEqual(conversation.proposals, [])
+        self.assertEqual(
+            conversation.messages[3]["result"]["status"], "descartado"
+        )
+
+    def test_correcting_a_draft_replaces_it(self):
+        data = future_date()
+        other = future_date(8)
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "horario": "10:00",
+                        },
+                    ),
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel, novo horário.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": other,
+                            "horario": "11:00",
+                        },
+                    ),
+                ]
+            ),
+            Turn(text="Atualizei o resumo."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero banho")
+
+        self.assertIsNotNone(conversation.draft)
+        self.assertEqual(conversation.draft.details["data"], other)
+        self.assertEqual(conversation.draft.details["horario"], "11:00")
+        self.assertEqual(
+            conversation.draft.summary, "Banho para Mel, novo horário."
+        )
+
+    def test_missing_agenda_fields_are_rejected(self):
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                        },
+                    )
+                ]
+            ),
+            Turn(text="Preciso da data e do horário."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero banho")
+
+        self.assertIsNone(conversation.draft)
+        error = conversation.messages[2]["result"]["erro"]
+        self.assertIn("data", error)
+        self.assertIn("horario", error)
 
     def test_human_handoff_creates_proposal(self):
         brain = ScriptedBrain(
@@ -195,15 +608,25 @@ class AgentTests(TestCase):
 
     def test_invalid_proposal_kind_is_rejected(self):
         brain = ScriptedBrain(
-            Turn(tool_calls=[ToolCall("registrar_proposta", {"tipo": "venda", "resumo": "x"})]),
-            Turn(text="Não consegui registrar."),
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {"tipo": "venda", "resumo": "x"},
+                    )
+                ]
+            ),
+            Turn(text="Não consegui preparar."),
         )
         conversation = Conversation()
 
         PetShopAgent(brain=brain).respond(conversation, "quero comprar")
 
         self.assertEqual(conversation.proposals, [])
-        self.assertIn("erro", conversation.messages[2]["result"])
+        self.assertIsNone(conversation.draft)
+        self.assertIn(
+            "tipo inválido", conversation.messages[2]["result"]["erro"]
+        )
 
     def test_unknown_tool_returns_error_without_crashing(self):
         brain = ScriptedBrain(
@@ -231,6 +654,23 @@ class AgentTests(TestCase):
         self.assertIn("PROPÕE", SYSTEM_PROMPT)
         self.assertIn("Nunca afirme", SYSTEM_PROMPT)
         self.assertIn("porte grande não são aceitos", SYSTEM_PROMPT)
+        self.assertIn("confirmação explícita", SYSTEM_PROMPT)
+        self.assertIn("preparar_proposta", SYSTEM_PROMPT)
+
+    def test_system_prompt_includes_current_date(self):
+        brain = ScriptedBrain(Turn(text="Olá!"))
+        PetShopAgent(brain=brain).respond(Conversation(), "oi")
+
+        prompt = brain.calls[0]["system_prompt"]
+        self.assertIn(timezone.localdate().strftime("%d/%m/%Y"), prompt)
+
+    def test_confirmation_detection_is_strict(self):
+        self.assertTrue(PetShopAgent._is_confirmation("sim, pode registrar"))
+        self.assertTrue(PetShopAgent._is_confirmation("Confirmo"))
+        self.assertTrue(PetShopAgent._is_confirmation("pode reservar"))
+        self.assertFalse(PetShopAgent._is_confirmation("não, quero mudar"))
+        self.assertFalse(PetShopAgent._is_confirmation("quero saber o preço"))
+        self.assertFalse(PetShopAgent._is_confirmation("acho que sim"))
 
 
 class GeminiBrainTests(SimpleTestCase):

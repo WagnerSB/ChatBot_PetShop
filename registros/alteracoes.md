@@ -202,3 +202,24 @@
 - `app/core/agent.py` — `_to_turn` agora preserva o conteúdo bruto da resposta, incluindo a assinatura das chamadas.
 - `app/core/test_agent.py` — adicionado teste de regressão da `thought_signature`.
 - `registros/alteracoes.md` — esta entrada.
+## [2026-11-23 19:56] - Confirmação explícita de propostas e validação de datas no agente
+
+**Descrição:**
+- Substituído o fluxo de registro direto por duas etapas: `preparar_proposta` cria e valida um rascunho, e `registrar_proposta` só registra o rascunho depois de uma confirmação explícita do cliente. O rascunho não é uma proposta e nenhuma operação é efetivada nessa etapa.
+- A confirmação é verificada no código, não apenas no prompt: a última mensagem do cliente precisa ser afirmativa (por exemplo "sim", "confirmo", "pode registrar") e precisa ter chegado depois de o resumo ter sido apresentado. Também é recusado registrar na mesma rodada em que o rascunho foi preparado.
+- O rascunho só fica confirmável depois que uma resposta de texto é devolvida ao cliente. Se o provedor falhar antes de apresentar o resumo, o rascunho continua marcado como não apresentado e não pode ser registrado.
+- Adicionada a ferramenta `descartar_rascunho` para o cliente desistir ou mudar de operação. Rascunhos de tipos diferentes não se sobrescrevem; é necessário registrar ou descartar o pendente. Correções do mesmo tipo substituem o rascunho e exigem nova confirmação.
+- O prompt de sistema foi reescrito: serviços de banho/tosa/hotel exclusivos para cães, sem raça ou pelagem no cálculo; uma operação por vez; resumo completo com animal, tutor, data, horário e valor; confirmação explícita antes de registrar; banho incluído na reserva de hotel quando fizer parte da hospedagem; vários produtos em um único pedido; e proibição de afirmar confirmação antes do registro.
+- A data atual passou a ser injetada dinamicamente no prompt de sistema (fuso `America/Sao_Paulo`) para interpretar "hoje", "amanhã" e dias da semana.
+- Adicionada validação de datas no servidor: `preparar_proposta` aceita `AAAA-MM-DD` (e também `DD/MM/AAAA`), recusa datas passadas, exige data de saída posterior à entrada no hotel e calcula as diárias. Datas sem ano ou em formato livre são recusadas com orientação para confirmar dia, mês e ano.
+- Validação de dados essenciais por tipo: agendamento exige tutor, animal, serviço, porte, data e horário; reserva exige tutor, animal, porte, entrada e saída; pedido exige tutor e itens. Portes são normalizados e o hotel recusa porte grande.
+- Adicionado teste de regressão para o caso de falha do provedor entre a preparação e a apresentação do resumo.
+- Verificações executadas: `manage.py check` sem problemas e `manage.py test` com 49 testes aprovados.
+- Validação manual com o Gemini (modelo `gemini-3.5-flash-lite`): consulta de brinquedos respondeu normalmente; o fluxo de banho apresentou o resumo e só registrou a proposta após "sim"; uma data de 20/11/2026 foi recusada com pedido de data futura; uma correção de data gerou novo resumo e nova confirmação. Uma tentativa posterior retornou `429 RESOURCE_EXHAUSTED` por limite de 15 requisições/minuto do nível gratuito, sem relação com a lógica do agente.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — fluxo de rascunho/confirmação, `descartar_rascunho`, validação de datas e campos, data dinâmica no prompt e prompt reescrito.
+- `app/core/test_agent.py` — testes do fluxo de confirmação, recusa de datas passadas, hotel, correção, descarte e prompt com a data atual.
+- `AGENTS.md` — estado atual do agente atualizado com o fluxo de rascunho e a recusa de datas passadas.
+- `README.md` — documentado que o resumo precisa ser confirmado explicitamente e que datas passadas são recusadas.
+- `registros/alteracoes.md` — esta entrada.

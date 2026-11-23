@@ -27,7 +27,8 @@ e consulta os dados de cada setor para propor atendimentos e agendamentos.
 Projeto em fase de estruturação. O esqueleto Django já existe e responde `Hello, World!` na rota
 raiz, e o catálogo inicial de produtos e serviços está modelado. O agente já conversa pelo console
 e consulta o catálogo, mas ainda não registra agendamentos, reservas ou pedidos no banco: ele apenas
-cria propostas pendentes de aprovação.
+cria propostas pendentes de aprovação. Cada operação passa por um rascunho apresentado ao cliente; o
+registro da proposta só acontece após uma confirmação explícita, e datas passadas são recusadas.
 
 O catálogo fica em `app/core/models.py`: categorias e produtos (com estoque), serviços e preços por
 porte para cães, adicionais de serviço e diárias de hotel. Os dados são expostos somente para leitura

@@ -129,3 +129,9 @@ Depois acesse `http://127.0.0.1:8000/admin/`.
 ```bash
 cd app && python manage.py test
 ```
+
+### Cenários de avaliação
+
+Roteiros manuais de conversa, incluindo casos-limite de espécie, porte, datas,
+horários, confirmação e múltiplas intenções, estão em
+[`docs/cenarios_avaliacao.md`](docs/cenarios_avaliacao.md).

@@ -246,3 +246,17 @@
 - `app/core/management/commands/chat.py` — ajuda do `--model` alinhada ao novo padrão.
 - `README.md` — documentado o rascunho confirmado pelo cliente, o formato `dd/mm/aaaa` e o limite de um ano.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-24 19:31] - Cenários de avaliação do atendente virtual
+
+**Descrição:**
+- Criado `docs/cenarios_avaliacao.md` com 31 roteiros de conversa para testar o agente, cobrindo escopo e espécie, preços e catálogo, datas e horários, confirmação de propostas, múltiplas intenções, estoque, atendimento humano e falha do provedor.
+- Cada cenário traz objetivo, regras de negócio relacionadas, mensagens do cliente, comportamento esperado e sinais de problema. O documento inclui instruções de execução pelo `manage.py chat`, matriz de cobertura, ordem sugerida e tabela para registrar os resultados.
+- Foram documentadas lacunas verificadas por chamadas diretas às funções do agente, sem o Gemini: horário de funcionamento não validado (domingo e 20:00 aceitos), estoque não validado (999 unidades aceitas), espécie não validada (banho para gato aceito), múltiplos animais não separados ("Mel e Rex" aceito como um animal), confirmação com ressalva aceita ("sim, mas troca o horário"), confirmações naturais recusadas ("pode confirmar", "tá bom", "fechou", "bora"), qualquer texto marcando o rascunho como apresentado e ausência de cancelamento/substituição de proposta registrada.
+- A execução completa dos roteiros com o modelo real não foi realizada nesta alteração; o documento registra explicitamente que as lacunas foram verificadas no código e que os cenários ainda devem ser executados pela equipe.
+- Verificações executadas após a alteração: `manage.py check` sem problemas e `manage.py test` com 57 testes aprovados.
+
+**Arquivos modificados:**
+- `docs/cenarios_avaliacao.md` — criado com os roteiros, a matriz de cobertura, as lacunas confirmadas e a tabela de resultados.
+- `README.md` — adicionada a seção "Cenários de avaliação" com link para o novo documento.
+- `registros/alteracoes.md` — esta entrada.

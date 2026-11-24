@@ -202,6 +202,7 @@
 - `app/core/agent.py` — `_to_turn` agora preserva o conteúdo bruto da resposta, incluindo a assinatura das chamadas.
 - `app/core/test_agent.py` — adicionado teste de regressão da `thought_signature`.
 - `registros/alteracoes.md` — esta entrada.
+
 ## [2026-11-23 19:56] - Confirmação explícita de propostas e validação de datas no agente
 
 **Descrição:**
@@ -222,4 +223,26 @@
 - `app/core/test_agent.py` — testes do fluxo de confirmação, recusa de datas passadas, hotel, correção, descarte e prompt com a data atual.
 - `AGENTS.md` — estado atual do agente atualizado com o fluxo de rascunho e a recusa de datas passadas.
 - `README.md` — documentado que o resumo precisa ser confirmado explicitamente e que datas passadas são recusadas.
+- `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-24 18:50] - Data e hora, limite de um ano e respostas em texto simples
+
+**Descrição:**
+- Adicionada a ferramenta `consultar_data_hora`, que devolve data, hora, dia da semana e o intervalo de datas aceito. O prompt de sistema agora informa a data e a hora atuais e a janela de agendamento.
+- Agendamentos e reservas passaram a aceitar datas somente de hoje até um ano à frente (`datetime` do fuso `America/Sao_Paulo`). Datas acima do limite são recusadas com a data-limite na mensagem, assim como datas passadas, que continuam bloqueadas.
+- As datas de rascunho e de proposta passaram a ser gravadas e exibidas em `dd/mm/aaaa` (`data`, `data_inicio` e `data_fim`); o leitor continua aceitando `AAAA-MM-DD` para não quebrar chamadas antigas do modelo.
+- Criado `core/formatting.py` para renderizar listas e dicionários em texto simples, sem chaves, colchetes ou JSON. O canal de console e o novo campo `resumo_para_cliente` (devolvido por `preparar_proposta`) usam essa formatação.
+- O prompt passou a proibir explicitamente respostas em JSON e a definir o formato de item em linha única (produto, quantidade e preço), além de exigir `dd/mm/aaaa` nas respostas e nos campos de data.
+- Alinhado o modelo padrão de `gemini-2.5-flash` para `gemini-3.5-flash` em `settings.py`, `GeminiBrain` e ajuda do comando `chat`, pois o 2.5 retornava 404 para novas chaves.
+- Verificações executadas: `manage.py check` sem problemas e `manage.py test` com 53 testes aprovados.
+- Validação real com o Gemini (`gemini-3.5-flash`): o pedido "quero agendar banho para a Mel, porte pequeno, dia 05/12/2026 as 10h" gerou rascunho em texto simples com data `05/12/2026`, registrou a proposta somente após "sim" e exibiu a proposta pendente; o pedido para `05/12/2027` foi recusado informando o limite de `24/11/2027`. Não houve erro de assinatura de ferramenta.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — ferramenta `consultar_data_hora`, data e hora no prompt, limite de um ano, datas em `dd/mm/aaaa`, `resumo_para_cliente` e regras de formato no prompt.
+- `app/core/formatting.py` — criado com a formatação em texto simples de rascunhos e propostas.
+- `app/core/channels/console.py` — propostas passam a usar a formatação em texto simples.
+- `app/core/test_agent.py` — testes do limite de um ano, da ferramenta de data/hora, das datas em `dd/mm/aaaa` e da saída sem JSON.
+- `app/config/settings.py` — modelo padrão do Gemini atualizado para `gemini-3.5-flash`.
+- `app/core/management/commands/chat.py` — ajuda do `--model` alinhada ao novo padrão.
+- `README.md` — documentado o rascunho confirmado pelo cliente, o formato `dd/mm/aaaa` e o limite de um ano.
 - `registros/alteracoes.md` — esta entrada.

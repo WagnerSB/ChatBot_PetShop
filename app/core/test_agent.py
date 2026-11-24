@@ -41,6 +41,36 @@ def br_date(days=0):
     return (timezone.localdate() + timedelta(days=days)).strftime("%d/%m/%Y")
 
 
+def fixed_now(hour=12, minute=0):
+    """Horário fixo de hoje para testar recusa de horas já passadas."""
+    return timezone.localtime().replace(
+        hour=hour, minute=minute, second=0, microsecond=0
+    )
+
+
+def booking_turn(data, horario="10:00", resumo="Banho para Mel."):
+    """Turno que tenta preparar um agendamento de banho."""
+    return Turn(
+        tool_calls=[
+            ToolCall(
+                "preparar_proposta",
+                {
+                    "tipo": "agendamento",
+                    "resumo": resumo,
+                    "dados": {
+                        "tutor": "Ana",
+                        "animal": "Mel",
+                        "servico": "Banho",
+                        "porte": "pequeno",
+                    },
+                    "data": data,
+                    "horario": horario,
+                },
+            )
+        ]
+    )
+
+
 class ScriptedBrain:
     """Brain de teste que devolve turnos pré-programados."""
 
@@ -406,6 +436,65 @@ class AgentTests(TestCase):
             "limite de um ano", conversation.messages[2]["result"]["erro"]
         )
 
+    def test_time_already_passed_today_is_rejected(self):
+        with patch("core.agent._now", return_value=fixed_now(12, 0)):
+            brain = ScriptedBrain(
+                booking_turn(br_date(0), "11:00"),
+                Turn(text="Esse horário já passou; escolha outro."),
+            )
+            conversation = Conversation()
+
+            PetShopAgent(brain=brain).respond(
+                conversation, "quero banho hoje às 11h"
+            )
+
+        self.assertIsNone(conversation.draft)
+        self.assertIn("já passou", conversation.messages[2]["result"]["erro"])
+
+    def test_future_time_today_is_accepted(self):
+        with patch("core.agent._now", return_value=fixed_now(12, 0)):
+            brain = ScriptedBrain(
+                booking_turn(br_date(0), "13:00"),
+                Turn(text="Posso registrar?"),
+            )
+            conversation = Conversation()
+
+            PetShopAgent(brain=brain).respond(
+                conversation, "quero banho hoje às 13h"
+            )
+
+        self.assertIsNotNone(conversation.draft)
+        self.assertEqual(conversation.draft.details["horario"], "13:00")
+
+    def test_invalid_time_is_rejected(self):
+        with patch("core.agent._now", return_value=fixed_now(12, 0)):
+            brain = ScriptedBrain(
+                booking_turn(br_date(0), "de manhã"),
+                Turn(text="Preciso do horário exato."),
+            )
+            conversation = Conversation()
+
+            PetShopAgent(brain=brain).respond(conversation, "quero banho hoje")
+
+        self.assertIsNone(conversation.draft)
+        self.assertIn(
+            "horário inválido", conversation.messages[2]["result"]["erro"]
+        )
+
+    def test_time_is_normalized_to_hh_mm(self):
+        with patch("core.agent._now", return_value=fixed_now(9, 0)):
+            brain = ScriptedBrain(
+                booking_turn(br_date(0), "10h30"),
+                Turn(text="Posso registrar?"),
+            )
+            conversation = Conversation()
+
+            PetShopAgent(brain=brain).respond(
+                conversation, "quero banho hoje às 10h30"
+            )
+
+        self.assertEqual(conversation.draft.details["horario"], "10:30")
+
     def test_current_datetime_tool_reports_window(self):
         agent = PetShopAgent(brain=ScriptedBrain())
 
@@ -747,6 +836,7 @@ class AgentTests(TestCase):
         self.assertIn(timezone.localdate().strftime("%d/%m/%Y"), prompt)
         self.assertIn(date_limits()[1].strftime("%d/%m/%Y"), prompt)
         self.assertRegex(prompt, r"\d{2}:\d{2}")
+        self.assertIn("horário precisa ser depois de", prompt)
 
     def test_confirmation_detection_is_strict(self):
         self.assertTrue(PetShopAgent._is_confirmation("sim, pode registrar"))

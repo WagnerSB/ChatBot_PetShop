@@ -44,6 +44,12 @@ WEEKDAYS = (
 )
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y")
+TIME_FORMATS = ("%H:%M", "%H:%M:%S", "%H")
+
+
+def _now():
+    """Agora no fuso do projeto; centralizado para permitir testes."""
+    return timezone.localtime()
 
 
 def one_year_later(day):
@@ -56,7 +62,7 @@ def one_year_later(day):
 
 def date_limits(today=None):
     """Primeira e última data aceitas para agendamento ou reserva."""
-    start = today or timezone.localdate()
+    start = today or _now().date()
     return start, one_year_later(start)
 
 
@@ -120,11 +126,9 @@ A data de hoje é informada no final destas instruções. Use essa data para
 interpretar "hoje", "amanhã", dias da semana e para recusar datas passadas.
 
 O que o pet shop oferece:
-- Banho, tosa e banho e tosa para cães, com preço por porte (pequeno, médio,
-  grande) e adicionais como hidratação e corte de unhas;
+- Banho, tosa e banho e tosa para cães, com preço por porte (pequeno, médio, grande) e adicionais como hidratação e corte de unhas;
 - Hotel somente para cães de porte pequeno e médio, cobrado por diária;
-- Venda de produtos (rações, petiscos, brinquedos, roupas, higiene e outros),
-  inclusive produtos para gatos.
+- Venda de produtos (rações, petiscos, brinquedos, roupas, higiene e outros), inclusive produtos para gatos e outros pets.
 
 Regras de atendimento:
 1. Entenda todas as intenções da mensagem e trate cada uma separadamente. Se o
@@ -152,11 +156,13 @@ Regras de atendimento:
 8. Datas e horários: use `consultar_data_hora` quando precisar da data ou da
    hora atuais; não deduza o relógio. Toda data precisa ter dia, mês e ano. São
    aceitas datas de hoje até um ano depois de hoje: recuse datas passadas e
-   datas acima desse limite, informando o limite ao cliente. Se ele disser
-   apenas "20 de novembro", pergunte o ano. Nas respostas ao cliente e nos
-   campos data, data_inicio e data_fim use sempre o formato dd/mm/aaaa (por
-   exemplo 05/12/2026). Para o hotel, calcule as diárias pela diferença entre a
-   entrada e a saída.
+   datas acima desse limite, informando o limite ao cliente. Quando a data for
+   hoje, o horário também precisa ser futuro: recuse horários que já passaram e
+   sugira um horário depois do atual. Se ele disser apenas "20 de novembro",
+   pergunte o ano. Nas respostas ao cliente e nos campos data, data_inicio e
+   data_fim use sempre o formato dd/mm/aaaa (por exemplo 05/12/2026) e o
+   horário no formato HH:MM. Para o hotel, calcule as diárias pela diferença
+   entre a entrada e a saída. O horário de funcionamento é das 08:00 às 11:30 e 13:30 até às 17:30 de segunda a sexta e no sábado apenas o horário da manhã; não agende fora desse horário.
 
 Fluxo obrigatório de confirmação:
 9. Você apenas PROPÕE. Nenhum agendamento, reserva ou pedido é efetivado sem a
@@ -196,7 +202,7 @@ Fluxo obrigatório de confirmação:
 16. Se o cliente pedir atendimento humano, reclamar ou relatar problema com
     pedido, use `encaminhar_para_atendente` e avise que a conversa será
     encaminhada.
-17. Assuntos fora do pet shop: responda brevemente ou encaminhe ao atendente.
+17. Assuntos fora do pet shop: responda brevemente ou encaminhe ao atendente. Se não fizer sentido (não for uma conversa de pet shop ou similar), diga que não pode ajudar e pergunte se quer falar com um atendente humano.
 
 Formato: respostas curtas, em texto corrido, sem tabelas e sem markdown.
 Escreva valores como "R$ 70,00" e datas como "05/12/2026". Nunca responda em
@@ -362,7 +368,7 @@ class PetShopAgent:
             return {"erro": f"falha ao executar {call.name}: {exc}"}
 
     def _system_prompt(self) -> str:
-        now = timezone.localtime()
+        now = _now()
         today, limit = date_limits(now.date())
         weekday = WEEKDAYS[today.weekday()]
         return (
@@ -370,7 +376,8 @@ class PetShopAgent:
             f"Agora: {today:%d/%m/%Y}, {now:%H:%M} ({weekday}), fuso "
             f"{settings.TIME_ZONE}. Datas aceitas para agendamento e reserva: de "
             f"{today:%d/%m/%Y} até {limit:%d/%m/%Y} (no máximo um ano à frente). "
-            "Toda data proposta deve estar nesse intervalo."
+            f"Se a data for hoje, o horário precisa ser depois de {now:%H:%M}. "
+            "Toda data e horário propostos devem estar nesse intervalo."
         )
 
     def _build_tools(self, conversation: Conversation) -> dict[str, Tool]:
@@ -489,8 +496,9 @@ class PetShopAgent:
                         "horario": {
                             "type": "string",
                             "description": (
-                                "Horário do agendamento, por exemplo 10:00. "
-                                "Obrigatório para agendamento."
+                                "Horário do agendamento no formato HH:MM. "
+                                "Obrigatório para agendamento; quando a data for "
+                                "hoje, precisa ser depois do horário atual."
                             ),
                         },
                     },
@@ -541,7 +549,7 @@ class PetShopAgent:
 
     @staticmethod
     def _current_datetime():
-        now = timezone.localtime()
+        now = _now()
         today, limit = date_limits(now.date())
         return {
             "data": f"{today:%d/%m/%Y}",
@@ -605,7 +613,8 @@ class PetShopAgent:
         data = data or details.get("data") or details.get("data_inicio") or ""
         data_fim = data_fim or details.get("data_fim") or ""
         horario = horario or details.get("horario") or ""
-        today, limit = date_limits()
+        now = _now()
+        today, limit = date_limits(now.date())
         limit_text = f"{limit:%d/%m/%Y}"
 
         if kind == "agendamento":
@@ -642,8 +651,24 @@ class PetShopAgent:
                         f"escolha uma data até {limit_text}"
                     )
                 }
+            start_time = self._parse_time(horario)
+            if start_time is None:
+                return {
+                    "erro": (
+                        "horário inválido; use HH:MM, por exemplo 10:00, e "
+                        "confirme o horário com o cliente"
+                    )
+                }
+            if start == today and start_time <= now.time():
+                return {
+                    "erro": (
+                        f"o horário {start_time:%H:%M} de hoje já passou; "
+                        f"agora são {now:%H:%M}. Peça um horário depois de "
+                        f"{now:%H:%M} ao cliente."
+                    )
+                }
             details["data"] = f"{start:%d/%m/%Y}"
-            details["horario"] = str(horario).strip()
+            details["horario"] = f"{start_time:%H:%M}"
             details.pop("data_inicio", None)
 
         elif kind == "reserva":
@@ -828,6 +853,18 @@ class PetShopAgent:
         for fmt in DATE_FORMATS:
             try:
                 return datetime.strptime(text, fmt).date()
+            except ValueError:
+                continue
+        return None
+
+    @staticmethod
+    def _parse_time(value):
+        """Aceita 10:00, 10h, 10h30 e 10; devolve um horário ou None."""
+        text = str(value or "").strip().casefold().replace("h", ":")
+        text = text.rstrip(":").strip()
+        for fmt in TIME_FORMATS:
+            try:
+                return datetime.strptime(text, fmt).time()
             except ValueError:
                 continue
         return None

@@ -18,6 +18,7 @@ from .agent import (
     PetShopAgent,
     ToolCall,
     Turn,
+    date_limits,
 )
 from .channels.console import format_reply, run_session
 from .models import (
@@ -33,6 +34,11 @@ from .models import (
 
 def future_date(days=7):
     return (timezone.localdate() + timedelta(days=days)).isoformat()
+
+
+def br_date(days=0):
+    """Data futura no formato usado nas respostas: dd/mm/aaaa."""
+    return (timezone.localdate() + timedelta(days=days)).strftime("%d/%m/%Y")
 
 
 class ScriptedBrain:
@@ -203,7 +209,7 @@ class AgentTests(TestCase):
         proposal = conversation.proposals[0]
         self.assertEqual(proposal.kind, "agendamento")
         self.assertEqual(proposal.status, "pendente")
-        self.assertEqual(proposal.details["data"], data)
+        self.assertEqual(proposal.details["data"], br_date(7))
         self.assertEqual(proposal.details["horario"], "10:00")
         self.assertEqual(second.proposals, [proposal])
         self.assertIsNone(conversation.draft)
@@ -366,6 +372,82 @@ class AgentTests(TestCase):
         self.assertIsNone(conversation.draft)
         self.assertIn("já passou", conversation.messages[2]["result"]["erro"])
 
+    def test_date_beyond_one_year_is_rejected(self):
+        limit = date_limits()[1]
+        beyond = (limit + timedelta(days=1)).isoformat()
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": beyond,
+                            "horario": "10:00",
+                        },
+                    )
+                ]
+            ),
+            Turn(text="Só agendo até um ano à frente."),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero banho")
+
+        self.assertIsNone(conversation.draft)
+        self.assertIn(
+            "limite de um ano", conversation.messages[2]["result"]["erro"]
+        )
+
+    def test_current_datetime_tool_reports_window(self):
+        agent = PetShopAgent(brain=ScriptedBrain())
+
+        info = agent._build_tools(Conversation())["consultar_data_hora"].func()
+
+        self.assertEqual(info["data"], br_date(0))
+        self.assertEqual(info["limite"], date_limits()[1].strftime("%d/%m/%Y"))
+        self.assertRegex(info["hora"], r"^\d{2}:\d{2}$")
+
+    def test_draft_summary_is_plain_text_with_brazilian_dates(self):
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": future_date(5),
+                            "horario": "10:00",
+                        },
+                    )
+                ]
+            ),
+            Turn(text="Posso registrar?"),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "quero banho")
+
+        resumo = conversation.messages[2]["result"]["resumo_para_cliente"]
+        self.assertIn(f"Data: {br_date(5)}", resumo)
+        self.assertIn("Horário: 10:00", resumo)
+        self.assertNotIn("{", resumo)
+        self.assertNotIn("[", resumo)
+
     def test_hotel_rejects_large_size(self):
         brain = ScriptedBrain(
             Turn(
@@ -428,8 +510,8 @@ class AgentTests(TestCase):
 
         self.assertIsNotNone(conversation.draft)
         self.assertEqual(conversation.draft.details["diarias"], 3)
-        self.assertEqual(conversation.draft.details["data_inicio"], data)
-        self.assertEqual(conversation.draft.details["data_fim"], data_fim)
+        self.assertEqual(conversation.draft.details["data_inicio"], br_date(7))
+        self.assertEqual(conversation.draft.details["data_fim"], br_date(10))
 
     def test_preparing_another_kind_requires_discarding(self):
         data = future_date()
@@ -558,7 +640,7 @@ class AgentTests(TestCase):
         PetShopAgent(brain=brain).respond(conversation, "quero banho")
 
         self.assertIsNotNone(conversation.draft)
-        self.assertEqual(conversation.draft.details["data"], other)
+        self.assertEqual(conversation.draft.details["data"], br_date(8))
         self.assertEqual(conversation.draft.details["horario"], "11:00")
         self.assertEqual(
             conversation.draft.summary, "Banho para Mel, novo horário."
@@ -663,6 +745,8 @@ class AgentTests(TestCase):
 
         prompt = brain.calls[0]["system_prompt"]
         self.assertIn(timezone.localdate().strftime("%d/%m/%Y"), prompt)
+        self.assertIn(date_limits()[1].strftime("%d/%m/%Y"), prompt)
+        self.assertRegex(prompt, r"\d{2}:\d{2}")
 
     def test_confirmation_detection_is_strict(self):
         self.assertTrue(PetShopAgent._is_confirmation("sim, pode registrar"))
@@ -788,7 +872,39 @@ class ConsoleChannelTests(SimpleTestCase):
         self.assertIn("Atendente: Deixei registrado.", rendered)
         self.assertIn("proposta #1", rendered)
         self.assertIn("pendente", rendered)
-        self.assertIn("porte: pequeno", rendered)
+        self.assertIn("Porte: pequeno", rendered)
+
+    def test_format_reply_renders_items_as_plain_text(self):
+        from .agent import Proposal
+
+        reply = SimpleNamespace(
+            text="Segue o resumo do pedido.",
+            proposals=[
+                Proposal(
+                    id=1,
+                    kind="pedido",
+                    summary="Pedido da Ana.",
+                    details={
+                        "tutor": "Ana",
+                        "itens": [
+                            {
+                                "produto": "Ração Premium 15 kg",
+                                "quantidade": 2,
+                                "preco": "189,90",
+                            }
+                        ],
+                        "data_inicio": "05/12/2026",
+                    },
+                )
+            ],
+        )
+
+        rendered = format_reply(reply)
+
+        self.assertNotIn("{", rendered)
+        self.assertNotIn("}", rendered)
+        self.assertIn("Produto: Ração Premium 15 kg", rendered)
+        self.assertIn("Data de entrada: 05/12/2026", rendered)
 
     def test_session_ends_on_exit_command(self):
         brain = ScriptedBrain(Turn(text="Olá! Bem-vindo."))

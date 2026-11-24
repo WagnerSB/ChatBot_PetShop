@@ -7,6 +7,7 @@ injetáveis para permitir testes sem terminal interativo.
 from typing import Callable
 
 from ..agent import AgentReply, AgentUnavailable, Conversation, PetShopAgent
+from ..formatting import format_details
 
 
 BANNER = """\
@@ -42,8 +43,7 @@ def format_proposal(reply: AgentReply) -> list[str]:
             f"  [proposta #{proposal.id} - {kind} - {proposal.status}]"
         )
         lines.append(f"  {proposal.summary}")
-        for key, value in proposal.details.items():
-            lines.append(f"    - {key}: {value}")
+        lines.extend(format_details(proposal.details))
         lines.append(
             "  Confirmação pendente de um atendente humano."
         )

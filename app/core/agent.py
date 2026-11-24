@@ -22,12 +22,16 @@ from django.conf import settings
 from django.utils import timezone
 
 from . import catalog
+from .formatting import as_text
 
 
 # Operações que passam pelo fluxo de rascunho + confirmação explícita.
 OPERATION_KINDS = ("agendamento", "reserva", "pedido")
 
 MAX_TOOL_ROUNDS = 6
+
+# Agendamentos e reservas são aceitos de hoje até um ano à frente.
+MAX_ADVANCE_YEARS = 1
 
 WEEKDAYS = (
     "segunda-feira",
@@ -40,6 +44,21 @@ WEEKDAYS = (
 )
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y")
+
+
+def one_year_later(day):
+    """Mesmo dia do ano seguinte; 29/02 vira 28/02 quando necessário."""
+    try:
+        return day.replace(year=day.year + MAX_ADVANCE_YEARS)
+    except ValueError:
+        return day.replace(year=day.year + MAX_ADVANCE_YEARS, day=28)
+
+
+def date_limits(today=None):
+    """Primeira e última data aceitas para agendamento ou reserva."""
+    start = today or timezone.localdate()
+    return start, one_year_later(start)
+
 
 SIZE_ALIASES = {
     "pequeno": "pequeno",
@@ -130,11 +149,14 @@ Regras de atendimento:
    pelagem ou espécie para calcular o valor.
 7. Para o hotel, cães de porte grande não são aceitos: informe isso com
    educação. A disponibilidade de vagas será confirmada por um atendente.
-8. Datas: toda data precisa ter dia, mês e ano e estar no futuro (hoje é uma
-   data válida). Se o cliente informar apenas "20 de novembro" ou uma data
-   passada, pergunte o ano ou peça uma data futura. Nunca registre uma data
-   passada. Nas ferramentas, use o formato AAAA-MM-DD. Para o hotel, calcule as
-   diárias pela diferença entre a entrada e a saída.
+8. Datas e horários: use `consultar_data_hora` quando precisar da data ou da
+   hora atuais; não deduza o relógio. Toda data precisa ter dia, mês e ano. São
+   aceitas datas de hoje até um ano depois de hoje: recuse datas passadas e
+   datas acima desse limite, informando o limite ao cliente. Se ele disser
+   apenas "20 de novembro", pergunte o ano. Nas respostas ao cliente e nos
+   campos data, data_inicio e data_fim use sempre o formato dd/mm/aaaa (por
+   exemplo 05/12/2026). Para o hotel, calcule as diárias pela diferença entre a
+   entrada e a saída.
 
 Fluxo obrigatório de confirmação:
 9. Você apenas PROPÕE. Nenhum agendamento, reserva ou pedido é efetivado sem a
@@ -142,7 +164,8 @@ Fluxo obrigatório de confirmação:
 10. Para cada operação, siga esta ordem:
     a) consulte os dados e valores nas ferramentas;
     b) chame `preparar_proposta` com o resumo e os dados completos;
-    c) apresente ao cliente o resumo completo, com serviço ou produto,
+    c) apresente ao cliente o resumo completo, em texto simples (use o campo
+       `resumo_para_cliente` devolvido pela ferramenta), com serviço ou produto,
        animal, tutor, data, horário (quando houver) e valor estimado, e
        pergunte de forma clara: "Posso registrar essa proposta?";
     d) espere a resposta do cliente na próxima mensagem;
@@ -176,8 +199,11 @@ Fluxo obrigatório de confirmação:
 17. Assuntos fora do pet shop: responda brevemente ou encaminhe ao atendente.
 
 Formato: respostas curtas, em texto corrido, sem tabelas e sem markdown.
-Escreva valores como "R$ 70,00". Não repita o catálogo inteiro; ofereça apenas
-o que responde à pergunta. Não use emojis."""
+Escreva valores como "R$ 70,00" e datas como "05/12/2026". Nunca responda em
+JSON, com chaves, colchetes ou listas de objetos. Ao listar produtos, serviços
+ou itens, escreva uma linha por item, por exemplo: "Ração Premium 15 kg - 2
+unidades - R$ 189,90". Não repita o catálogo inteiro; ofereça apenas o que
+responde à pergunta. Não use emojis."""
 
 
 class AgentUnavailable(RuntimeError):
@@ -336,13 +362,15 @@ class PetShopAgent:
             return {"erro": f"falha ao executar {call.name}: {exc}"}
 
     def _system_prompt(self) -> str:
-        today = timezone.localdate()
+        now = timezone.localtime()
+        today, limit = date_limits(now.date())
         weekday = WEEKDAYS[today.weekday()]
         return (
             f"{self.system_prompt}\n\n"
-            f"Data de hoje: {today:%d/%m/%Y} ({weekday}), fuso "
-            f"{settings.TIME_ZONE}. Use esta data para validar prazos; toda "
-            "data proposta deve ser hoje ou futura."
+            f"Agora: {today:%d/%m/%Y}, {now:%H:%M} ({weekday}), fuso "
+            f"{settings.TIME_ZONE}. Datas aceitas para agendamento e reserva: de "
+            f"{today:%d/%m/%Y} até {limit:%d/%m/%Y} (no máximo um ano à frente). "
+            "Toda data proposta deve estar nesse intervalo."
         )
 
     def _build_tools(self, conversation: Conversation) -> dict[str, Tool]:
@@ -398,6 +426,17 @@ class PetShopAgent:
                 func=catalog.hotel_info,
             ),
             Tool(
+                name="consultar_data_hora",
+                description=(
+                    "Retorna a data e a hora atuais, o dia da semana e o "
+                    "intervalo de datas aceito para agendamentos e reservas "
+                    "(de hoje até um ano à frente). Use antes de interpretar "
+                    "'hoje', 'amanhã' ou de validar prazos."
+                ),
+                parameters={"type": "object", "properties": {}},
+                func=self._current_datetime,
+            ),
+            Tool(
                 name="preparar_proposta",
                 description=(
                     "Prepara e valida um rascunho de proposta. NÃO registra "
@@ -434,16 +473,17 @@ class PetShopAgent:
                             "type": "string",
                             "description": (
                                 "Data do agendamento ou entrada no hotel, no "
-                                "formato AAAA-MM-DD. Obrigatória para "
-                                "agendamento e reserva; deve ser hoje ou futura."
+                                "formato dd/mm/aaaa. Obrigatória para "
+                                "agendamento e reserva; deve estar entre hoje e "
+                                "um ano à frente."
                             ),
                         },
                         "data_fim": {
                             "type": "string",
                             "description": (
-                                "Data de saída do hotel, no formato "
-                                "AAAA-MM-DD. Obrigatória para reserva e "
-                                "posterior à entrada."
+                                "Data de saída do hotel, no formato dd/mm/aaaa. "
+                                "Obrigatória para reserva, posterior à entrada e "
+                                "no máximo um ano à frente."
                             ),
                         },
                         "horario": {
@@ -499,6 +539,22 @@ class PetShopAgent:
         ]
         return {tool.name: tool for tool in tools}
 
+    @staticmethod
+    def _current_datetime():
+        now = timezone.localtime()
+        today, limit = date_limits(now.date())
+        return {
+            "data": f"{today:%d/%m/%Y}",
+            "hora": f"{now:%H:%M}",
+            "dia_semana": WEEKDAYS[today.weekday()],
+            "agora": f"{today:%d/%m/%Y} {now:%H:%M}",
+            "limite": f"{limit:%d/%m/%Y}",
+            "observacao": (
+                f"Datas aceitas: de {today:%d/%m/%Y} até {limit:%d/%m/%Y}, "
+                "no formato dd/mm/aaaa."
+            ),
+        }
+
     def _prepare_proposal(
         self,
         conversation: Conversation,
@@ -549,7 +605,8 @@ class PetShopAgent:
         data = data or details.get("data") or details.get("data_inicio") or ""
         data_fim = data_fim or details.get("data_fim") or ""
         horario = horario or details.get("horario") or ""
-        today = timezone.localdate()
+        today, limit = date_limits()
+        limit_text = f"{limit:%d/%m/%Y}"
 
         if kind == "agendamento":
             missing_dates = []
@@ -566,7 +623,7 @@ class PetShopAgent:
             if start is None:
                 return {
                     "erro": (
-                        "data inválida ou sem ano; use AAAA-MM-DD e confirme "
+                        "data inválida ou sem ano; use dd/mm/aaaa e confirme "
                         "dia, mês e ano com o cliente"
                     )
                 }
@@ -574,10 +631,18 @@ class PetShopAgent:
                 return {
                     "erro": (
                         f"a data {start:%d/%m/%Y} já passou; hoje é "
-                        f"{today:%d/%m/%Y}. Peça uma data futura ao cliente."
+                        f"{today:%d/%m/%Y}. Peça uma data entre hoje e "
+                        f"{limit_text} ao cliente."
                     )
                 }
-            details["data"] = start.isoformat()
+            if start > limit:
+                return {
+                    "erro": (
+                        f"a data {start:%d/%m/%Y} passa do limite de um ano; "
+                        f"escolha uma data até {limit_text}"
+                    )
+                }
+            details["data"] = f"{start:%d/%m/%Y}"
             details["horario"] = str(horario).strip()
             details.pop("data_inicio", None)
 
@@ -605,14 +670,15 @@ class PetShopAgent:
                 return {
                     "erro": (
                         "datas de entrada e saída inválidas ou sem ano; use "
-                        "AAAA-MM-DD e confirme dia, mês e ano com o cliente"
+                        "dd/mm/aaaa e confirme dia, mês e ano com o cliente"
                     )
                 }
             if start < today:
                 return {
                     "erro": (
                         f"a data de entrada {start:%d/%m/%Y} já passou; hoje é "
-                        f"{today:%d/%m/%Y}. Peça uma data futura ao cliente."
+                        f"{today:%d/%m/%Y}. Peça uma data entre hoje e "
+                        f"{limit_text} ao cliente."
                     )
                 }
             if end <= start:
@@ -621,9 +687,16 @@ class PetShopAgent:
                         "a data de saída deve ser posterior à data de entrada"
                     )
                 }
+            if end > limit:
+                return {
+                    "erro": (
+                        f"a data de saída {end:%d/%m/%Y} passa do limite de um "
+                        f"ano; escolha datas até {limit_text}"
+                    )
+                }
             details.pop("data", None)
-            details["data_inicio"] = start.isoformat()
-            details["data_fim"] = end.isoformat()
+            details["data_inicio"] = f"{start:%d/%m/%Y}"
+            details["data_fim"] = f"{end:%d/%m/%Y}"
             details["diarias"] = (end - start).days
 
         conversation.draft = ProposalDraft(
@@ -636,9 +709,11 @@ class PetShopAgent:
             "status": "rascunho",
             "resumo": summary,
             "detalhes": details,
+            "resumo_para_cliente": as_text(details),
             "mensagem": (
                 "Rascunho preparado; nada foi registrado ainda. Apresente "
-                "este resumo ao cliente e peça confirmação explícita antes de "
+                "ao cliente o resumo_para_cliente, em texto simples e com as "
+                "datas em dd/mm/aaaa, e peça confirmação explícita antes de "
                 "chamar registrar_proposta."
             ),
         }
@@ -780,7 +855,7 @@ class GeminiBrain:
             settings, "GEMINI_API_KEY", ""
         )
         self.model = model or getattr(
-            settings, "GEMINI_MODEL", "gemini-2.5-flash"
+            settings, "GEMINI_MODEL", "gemini-3.5-flash"
         )
         self._client = None
 

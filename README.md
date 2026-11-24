@@ -62,6 +62,8 @@ Durante a conversa, `/ajuda` mostra os comandos, `/limpar` reinicia o histórico
 
 O agente apenas **propõe**: agendamentos, reservas e pedidos aparecem como propostas pendentes e não
 são gravados no banco. Nada é efetivado sem aprovação de um atendente humano. Antes de registrar, ele
+apresenta um rascunho em texto simples e espera a confirmação explícita do cliente. Datas são aceitas
+de hoje até um ano à frente, sempre no formato `dd/mm/aaaa`. Antes de registrar, ele
 apresenta um resumo e pede confirmação explícita ao cliente; datas passadas são recusadas.
 
 ## Atualizar um banco existente

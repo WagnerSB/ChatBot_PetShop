@@ -16,7 +16,7 @@ class Command(BaseCommand):
             default=None,
             help=(
                 "Modelo Gemini a usar. Padrão: GEMINI_MODEL do .env "
-                f"({getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash')})."
+                f"({getattr(settings, 'GEMINI_MODEL', 'gemini-3.5-flash')})."
             ),
         )
 

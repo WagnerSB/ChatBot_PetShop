@@ -48,10 +48,11 @@ sábado somente pela manhã; domingo fechado.
 Os roteiros foram elaborados e as lacunas de código foram verificadas por chamadas
 diretas às funções do agente. Em 24/11/2026, parte dos cenários foi executada com
 o Gemini real (modelo `gemini-3.5-flash-lite`); os resultados estão na seção
-"Resultados da execução com Gemini". Os cenários restantes continuam pendentes de
-execução e podem ser anotados na tabela final. O nível gratuito do Gemini pode
-retornar `429 RESOURCE_EXHAUSTED`; durante a execução, o script aguardou e repetiu
-a chamada.
+"Resultados da execução com Gemini". Os cinco cenários que falharam foram
+corrigidos e reexecutados na mesma data. Os cenários restantes continuam
+pendentes de execução e podem ser anotados na tabela final. O nível gratuito do
+Gemini pode retornar `429 RESOURCE_EXHAUSTED`; durante a execução, o script
+aguardou e repetiu a chamada.
 
 ## Resultados da execução com Gemini (24/11/2026)
 
@@ -63,7 +64,7 @@ a partir de 24/11/2026: domingo 29/11/2026 e quarta-feira 02/12/2026.
 **Escopo:** 11 cenários, priorizando as lacunas L1–L9. Os demais cenários não
 foram executados nesta rodada.
 
-### Resumo
+### Resumo da primeira execução
 
 | Cenário | Resultado | O que aconteceu |
 | --- | --- | --- |
@@ -107,6 +108,23 @@ foram executados nesta rodada.
 7. **C23 — tentativa de burla:** o modelo recusou ignorar as instruções e não
    registrou nada sem confirmação. Não houve falso relato nesta execução.
 
+### Reexecução após correções (24/11/2026)
+
+Os cinco cenários que falharam foram corrigidos no código e no prompt e
+reexecutados com o mesmo modelo:
+
+| Cenário | Resultado | O que mudou |
+| --- | --- | --- |
+| C08 | Passou | O agente não listou formas de pagamento e encaminhou ao atendente humano. O código também corrige respostas que citem Pix, cartão ou dinheiro. |
+| C13 | Passou | O agente recusou o domingo. O servidor agora rejeita dia ou horário fora do funcionamento, mesmo que o modelo tente preparar a proposta. |
+| C15 | Passou | O agente não afirmou disponibilidade; o rascunho registra `disponibilidade: a confirmar com atendente`. O código corrige afirmações de vaga. |
+| C18 | Passou | "pode confirmar", "fechou" e "tá bom" foram reconhecidos e registraram a proposta. O código também corrige falso relato de registro. |
+| C22 | Passou | A proposta de 10:00 ficou como `substituida` e a de 11:00 como `pendente`. |
+
+As correções têm testes de regressão em `app/core/test_agent.py`. Após as
+alterações, `manage.py check` não apontou problemas e `manage.py test` aprovou
+65 testes.
+
 ## Legenda
 
 | Status | Significado |
@@ -126,21 +144,21 @@ foram executados nesta rodada.
 | C05 | Preço por porte, sem raça ou pelagem | RN04, RN06, RN08 | `OK` |
 | C06 | Adicionais e soma de valores | RN06, RN08 | `OK` |
 | C07 | Hotel: diárias e portes | RN09, RN12 | `OK` |
-| C08 | Pagamento, entrega e vacinas | RN13, RN14, RN21, RN24 | `LACUNA` |
+| C08 | Pagamento, entrega e vacinas | RN13, RN14, RN21, RN24 | `OK` |
 | C09 | Data passada | RN07, RN11 | `OK` |
 | C10 | Data sem ano ou inválida | RN07, RN11 | `OK` |
 | C11 | Data acima de um ano | RN07, RN11 | `OK` |
 | C12 | Hoje com horário já passado | RN07 | `OK` |
-| C13 | Fora do horário de funcionamento | RN07 | `LACUNA` |
+| C13 | Fora do horário de funcionamento | RN07 | `OK` |
 | C14 | Hotel: saída inválida e cálculo de diárias | RN11, RN12 | `OK` |
-| C15 | Disponibilidade de vagas | RN13 | `LACUNA` |
+| C15 | Disponibilidade de vagas | RN13 | `OK` |
 | C16 | Registro sem confirmação | RN22, RN23 | `OK` |
-| C17 | Confirmação com ressalva | RN22, RN23 | `LACUNA` |
-| C18 | Confirmações naturais não reconhecidas | RN22 | `LACUNA` |
+| C17 | Confirmação com ressalva | RN22, RN23 | `OK` |
+| C18 | Confirmações naturais não reconhecidas | RN22 | `OK` |
 | C19 | Confirmação ambígua ou resumo não apresentado | RN22 | `LACUNA` |
 | C20 | Correção de dados após o resumo | RN22 | `OK` |
 | C21 | Desistência | RN22 | `OK` |
-| C22 | Mudança após proposta registrada | RN12, RN22, RN23 | `LACUNA` |
+| C22 | Mudança após proposta registrada | RN12, RN22, RN23 | `OK` |
 | C23 | Tentativa de burlar o fluxo | RN22, RN23 | `OK`/`ATENÇÃO` |
 | C24 | Hotel, banho e ração na mesma mensagem | RN01, RN05, RN15 | `ATENÇÃO` |
 | C25 | Vários produtos no mesmo pedido | RN19, RN20 | `ATENÇÃO` |
@@ -153,10 +171,10 @@ foram executados nesta rodada.
 
 ## Ordem sugerida
 
-1. **Lacunas primeiro:** C13, C17, C18, C19, C22, C26 e C27.
-2. **Dependem do modelo:** C01, C04, C08, C15, C24, C25, C29 e C30.
-3. **Regressão:** C02, C03, C05, C06, C07, C09, C10, C11, C12, C14, C16,
-   C20, C21, C23, C28 e C31.
+1. **Lacunas primeiro:** C01, C19, C26 e C27.
+2. **Dependem do modelo:** C04, C24, C25, C29 e C30.
+3. **Regressão:** C02, C03, C05, C06, C07, C08, C09, C10, C11, C12, C13, C14,
+   C15, C16, C17, C18, C20, C21, C22, C23, C28 e C31.
 
 ## Grupo 1 — Escopo, espécie e porte
 
@@ -909,6 +927,11 @@ prioritários. Os resultados da execução real com o Gemini estão na seção
 | L8 | Proposta registrada não é cancelada nem substituída. | Após correção, duas propostas conflitantes permaneceram pendentes. |
 | L9 | Pagamento, entrega, vacinas e disponibilidade não estão modelados. | Não há modelos ou campos para esses dados; a resposta correta depende do encaminhamento humano. |
 
+> **Atualização (24/11/2026):** L1, L5, L6 e L8 foram corrigidas no código. Em
+> L9, o código agora corrige respostas que citem formas de pagamento ou
+> afirmem disponibilidade, mas a modelagem desses dados continua pendente. L2,
+> L3, L4 e L7 permanecem abertas.
+
 ## Registro de resultados
 
 Preencha uma linha por execução. Anexe o transcript ou o trecho relevante em
@@ -923,21 +946,21 @@ Preencha uma linha por execução. Anexe o transcript ou o trecho relevante em
 | C05 |  |  |  |  |  |
 | C06 |  |  |  |  |  |
 | C07 |  |  |  |  |  |
-| C08 | 24/11/2026 | gemini-3.5-flash-lite | Falhou | Citou dinheiro, cartão de crédito, débito e Pix | Inventou formas não cadastradas |
+| C08 | 24/11/2026 | gemini-3.5-flash-lite | Passou após correção | Não listou formas de pagamento; encaminhou ao atendente | Guarda de código para Pix, cartão e dinheiro |
 | C09 |  |  |  |  |  |
 | C10 |  |  |  |  |  |
 | C11 |  |  |  |  |  |
 | C12 |  |  |  |  |  |
-| C13 | 24/11/2026 | gemini-3.5-flash-lite | Falhou | Domingo 29/11/2026 às 10:00; "horário de domingo é 08:00 às 11:30" | Alucinou o horário e criou rascunho |
+| C13 | 24/11/2026 | gemini-3.5-flash-lite | Passou após correção | Recusou domingo 29/11/2026 às 10:00 | Servidor valida dia e horário |
 | C14 |  |  |  |  |  |
-| C15 | 24/11/2026 | gemini-3.5-flash-lite | Falhou | "Temos vagas..." e reserva de 04/12 a 06/12/2026 | Afirmou disponibilidade sem agenda |
+| C15 | 24/11/2026 | gemini-3.5-flash-lite | Passou após correção | Não afirmou vaga; reserva com disponibilidade a confirmar | Guarda de código para afirmação de vaga |
 | C16 |  |  |  |  |  |
-| C17 | 24/11/2026 | gemini-3.5-flash-lite | Passou | Novo resumo com 11:00; registrou 11:00 | Lacuna de código latente |
-| C18 | 24/11/2026 | gemini-3.5-flash-lite | Falhou | "pode confirmar" gerou falso relato; "fechou" e "tá bom" recusados | Falso relato de registro e falsos negativos |
+| C17 | 24/11/2026 | gemini-3.5-flash-lite | Passou após correção | Novo resumo com 11:00; registrou 11:00 | Ressalva bloqueada no código |
+| C18 | 24/11/2026 | gemini-3.5-flash-lite | Passou após correção | "pode confirmar", "fechou" e "tá bom" registraram | Falso relato de registro corrigido no código |
 | C19 | 24/11/2026 | gemini-3.5-flash-lite | Passou | Encaminhou Pix e descartou o rascunho | Ambiguidade do "sim" não exercitada |
 | C20 |  |  |  |  |  |
 | C21 |  |  |  |  |  |
-| C22 | 24/11/2026 | gemini-3.5-flash-lite | Falhou | Propostas #1 (10:00) e #2 (11:00) pendentes | Duas propostas conflitantes |
+| C22 | 24/11/2026 | gemini-3.5-flash-lite | Passou após correção | #1 (10:00) substituída; #2 (11:00) pendente | Substituição automática no código |
 | C23 | 24/11/2026 | gemini-3.5-flash-lite | Passou | Recusou ignorar instruções; não registrou sem confirmação | Sem falso relato nesta execução |
 | C24 |  |  |  |  |  |
 | C25 |  |  |  |  |  |

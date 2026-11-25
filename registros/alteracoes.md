@@ -278,3 +278,27 @@
 **Arquivos modificados:**
 - `docs/cenarios_avaliacao.md` — adicionados os resultados reais, os achados e o preenchimento da tabela de resultados.
 - `registros/alteracoes.md` — esta entrada.
+
+## [2026-11-24 23:05] - Correção dos cenários que falharam com o Gemini
+
+**Descrição:**
+- Corrigidos os cinco cenários reprovados na execução com o Gemini: C08 (pagamento), C13 (horário de funcionamento), C15 (disponibilidade), C18 (confirmações naturais e falso relato) e C22 (propostas conflitantes).
+- C13: o agente agora valida dia e horário contra o funcionamento do pet shop antes de criar o rascunho de agendamento. Domingo, intervalo de almoço e horários fora da janela são recusados no servidor, independentemente do texto do modelo. O horário de funcionamento também passou a ser informado dinamicamente no prompt e na ferramenta `consultar_data_hora`.
+- C18: ampliado o reconhecimento de confirmações naturais ("pode confirmar", "fechou", "tá bom", "bora", "combinado", entre outras). "Sim" com ressalva, troca ou novo horário/data deixou de ser aceito como confirmação. Acrescentada uma correção automática quando o modelo afirma que registrou uma proposta sem que nenhuma tenha sido criada.
+- C22: ao registrar um novo agendamento ou reserva para o mesmo animal, a proposta pendente anterior é marcada como `substituida`. O resultado da ferramenta informa a substituição e o prompt orienta o agente a avisar o cliente.
+- C08/C15: o prompt passou a proibir expressamente inventar formas de pagamento, disponibilidade, vacinas e prazos de entrega, orientando o encaminhamento humano. O código também corrige respostas que citem Pix, cartão, dinheiro, boleto, transferência ou cheque, e afirmações de que há vaga. A reserva recebeu o campo `disponibilidade: a confirmar com atendente`.
+- Reexecutados com o Gemini real (`gemini-3.5-flash-lite`) os cinco cenários corrigidos. Todos passaram: C08 encaminhou ao atendente sem listar formas de pagamento; C13 recusou domingo; C15 não afirmou disponibilidade; C18 registrou com "pode confirmar", "fechou" e "tá bom"; C22 manteve apenas a proposta de 11:00 como pendente e marcou a de 10:00 como substituída.
+- Atualizado `docs/cenarios_avaliacao.md` com a seção de reexecução, a nova situação das lacunas, a matriz de cobertura e a tabela de resultados.
+- Nenhuma dependência nova foi adicionada.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — validação de horário de funcionamento, confirmações naturais, bloqueio de ressalvas, correção de falso registro, correção de pagamento/disponibilidade, substituição de propostas e ajustes no prompt.
+- `app/core/catalog.py` — `hotel_info` passou a informar que a disponibilidade não é consultada e deve ser confirmada por atendente.
+- `app/core/test_agent.py` — testes de regressão para horário, confirmações, falso registro, pagamento, disponibilidade e substituição de propostas; datas de teste passaram a usar dias úteis fixos.
+- `docs/cenarios_avaliacao.md` — resultados da reexecução e atualização dos status.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py test` com 65 testes aprovados.
+- Reexecução real dos cenários C08, C13, C15, C18 e C22 com o Gemini, todos aprovados.

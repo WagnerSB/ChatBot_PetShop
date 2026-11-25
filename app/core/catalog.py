@@ -92,8 +92,11 @@ def hotel_info():
             for rate in rates
         ],
         "portes_aceitos": [HotelSize.SMALL.value, HotelSize.MEDIUM.value],
+        "disponibilidade": "a confirmar com atendente",
         "observacao": (
             "O hotel aceita apenas cães de porte pequeno e médio; "
-            "cães de porte grande não são aceitos."
+            "cães de porte grande não são aceitos. O sistema não consulta a "
+            "agenda: a disponibilidade de vagas deve ser confirmada por um "
+            "atendente humano."
         ),
     }

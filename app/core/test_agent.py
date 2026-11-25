@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from . import catalog
 from .agent import (
+    BUSINESS_HOURS_TEXT,
     SYSTEM_PROMPT,
     AgentUnavailable,
     Conversation,
@@ -41,10 +42,59 @@ def br_date(days=0):
     return (timezone.localdate() + timedelta(days=days)).strftime("%d/%m/%Y")
 
 
+def bookable_date(days=1):
+    """Data futura em dia útil, para respeitar o horário de funcionamento."""
+    day = timezone.localdate() + timedelta(days=days)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day
+
+
+def bookable_iso(days=1):
+    return bookable_date(days).isoformat()
+
+
+def bookable_br(days=1):
+    return bookable_date(days).strftime("%d/%m/%Y")
+
+
+# Quarta-feira fixa, para os testes de horário não dependerem do dia real.
+FIXED_DAY = (2026, 12, 2)
+
+
 def fixed_now(hour=12, minute=0):
-    """Horário fixo de hoje para testar recusa de horas já passadas."""
+    """Horário fixo de uma quarta-feira para testar recusa de horas passadas."""
     return timezone.localtime().replace(
-        hour=hour, minute=minute, second=0, microsecond=0
+        year=FIXED_DAY[0],
+        month=FIXED_DAY[1],
+        day=FIXED_DAY[2],
+        hour=hour,
+        minute=minute,
+        second=0,
+        microsecond=0,
+    )
+
+
+def fixed_br():
+    return f"{FIXED_DAY[2]:02d}/{FIXED_DAY[1]:02d}/{FIXED_DAY[0]}"
+
+
+def next_sunday():
+    day = timezone.localdate() + timedelta(days=1)
+    while day.weekday() != 6:
+        day += timedelta(days=1)
+    return day
+
+
+def at_day(day, hour=9, minute=0):
+    return timezone.localtime().replace(
+        year=day.year,
+        month=day.month,
+        day=day.day,
+        hour=hour,
+        minute=minute,
+        second=0,
+        microsecond=0,
     )
 
 
@@ -163,6 +213,8 @@ class CatalogToolTests(TestCase):
         self.assertEqual(info["portes_aceitos"], ["small", "medium"])
         self.assertEqual(info["diarias"][0]["daily_price"], "120.00")
         self.assertIn("grande", info["observacao"])
+        self.assertEqual(info["disponibilidade"], "a confirmar com atendente")
+        self.assertIn("não consulta a agenda", info["observacao"])
 
 
 class AgentTests(TestCase):
@@ -198,7 +250,7 @@ class AgentTests(TestCase):
         self.assertIn("diarias", tool_message["result"])
 
     def test_proposal_is_registered_only_after_explicit_confirmation(self):
-        data = future_date()
+        data = bookable_iso(7)
         brain = ScriptedBrain(
             Turn(
                 tool_calls=[
@@ -239,7 +291,7 @@ class AgentTests(TestCase):
         proposal = conversation.proposals[0]
         self.assertEqual(proposal.kind, "agendamento")
         self.assertEqual(proposal.status, "pendente")
-        self.assertEqual(proposal.details["data"], br_date(7))
+        self.assertEqual(proposal.details["data"], bookable_br(7))
         self.assertEqual(proposal.details["horario"], "10:00")
         self.assertEqual(second.proposals, [proposal])
         self.assertIsNone(conversation.draft)
@@ -280,7 +332,7 @@ class AgentTests(TestCase):
         )
 
     def test_draft_is_not_confirmable_if_summary_was_not_presented(self):
-        data = future_date()
+        data = bookable_iso()
 
         class FailingBrain:
             def __init__(self):
@@ -332,7 +384,7 @@ class AgentTests(TestCase):
         )
 
     def test_proposal_is_not_registered_without_explicit_confirmation(self):
-        data = future_date()
+        data = bookable_iso()
         brain = ScriptedBrain(
             Turn(
                 tool_calls=[
@@ -439,7 +491,7 @@ class AgentTests(TestCase):
     def test_time_already_passed_today_is_rejected(self):
         with patch("core.agent._now", return_value=fixed_now(12, 0)):
             brain = ScriptedBrain(
-                booking_turn(br_date(0), "11:00"),
+                booking_turn(fixed_br(), "11:00"),
                 Turn(text="Esse horário já passou; escolha outro."),
             )
             conversation = Conversation()
@@ -454,22 +506,22 @@ class AgentTests(TestCase):
     def test_future_time_today_is_accepted(self):
         with patch("core.agent._now", return_value=fixed_now(12, 0)):
             brain = ScriptedBrain(
-                booking_turn(br_date(0), "13:00"),
+                booking_turn(fixed_br(), "14:00"),
                 Turn(text="Posso registrar?"),
             )
             conversation = Conversation()
 
             PetShopAgent(brain=brain).respond(
-                conversation, "quero banho hoje às 13h"
+                conversation, "quero banho hoje às 14h"
             )
 
         self.assertIsNotNone(conversation.draft)
-        self.assertEqual(conversation.draft.details["horario"], "13:00")
+        self.assertEqual(conversation.draft.details["horario"], "14:00")
 
     def test_invalid_time_is_rejected(self):
         with patch("core.agent._now", return_value=fixed_now(12, 0)):
             brain = ScriptedBrain(
-                booking_turn(br_date(0), "de manhã"),
+                booking_turn(fixed_br(), "de manhã"),
                 Turn(text="Preciso do horário exato."),
             )
             conversation = Conversation()
@@ -484,7 +536,7 @@ class AgentTests(TestCase):
     def test_time_is_normalized_to_hh_mm(self):
         with patch("core.agent._now", return_value=fixed_now(9, 0)):
             brain = ScriptedBrain(
-                booking_turn(br_date(0), "10h30"),
+                booking_turn(fixed_br(), "10h30"),
                 Turn(text="Posso registrar?"),
             )
             conversation = Conversation()
@@ -495,6 +547,61 @@ class AgentTests(TestCase):
 
         self.assertEqual(conversation.draft.details["horario"], "10:30")
 
+    def test_sunday_is_rejected(self):
+        sunday = next_sunday()
+        with patch(
+            "core.agent._now",
+            return_value=at_day(sunday - timedelta(days=1)),
+        ):
+            brain = ScriptedBrain(
+                booking_turn(sunday.isoformat(), "10:00"),
+                Turn(text="Domingo não há atendimento."),
+            )
+            conversation = Conversation()
+
+            PetShopAgent(brain=brain).respond(
+                conversation, "quero banho no domingo"
+            )
+
+        self.assertIsNone(conversation.draft)
+        self.assertIn(
+            "não atende domingo", conversation.messages[2]["result"]["erro"]
+        )
+
+    def test_lunch_break_is_rejected(self):
+        with patch("core.agent._now", return_value=fixed_now(9, 0)):
+            brain = ScriptedBrain(
+                booking_turn(fixed_br(), "12:00"),
+                Turn(text="Estamos em horário de almoço."),
+            )
+            conversation = Conversation()
+
+            PetShopAgent(brain=brain).respond(
+                conversation, "quero banho ao meio-dia"
+            )
+
+        self.assertIsNone(conversation.draft)
+        self.assertIn(
+            "não atende quarta-feira", conversation.messages[2]["result"]["erro"]
+        )
+
+    def test_after_hours_is_rejected(self):
+        with patch("core.agent._now", return_value=fixed_now(9, 0)):
+            brain = ScriptedBrain(
+                booking_turn(fixed_br(), "18:00"),
+                Turn(text="Já encerramos."),
+            )
+            conversation = Conversation()
+
+            PetShopAgent(brain=brain).respond(
+                conversation, "quero banho às 18h"
+            )
+
+        self.assertIsNone(conversation.draft)
+        self.assertIn(
+            "não atende quarta-feira", conversation.messages[2]["result"]["erro"]
+        )
+
     def test_current_datetime_tool_reports_window(self):
         agent = PetShopAgent(brain=ScriptedBrain())
 
@@ -503,6 +610,8 @@ class AgentTests(TestCase):
         self.assertEqual(info["data"], br_date(0))
         self.assertEqual(info["limite"], date_limits()[1].strftime("%d/%m/%Y"))
         self.assertRegex(info["hora"], r"^\d{2}:\d{2}$")
+        self.assertIn("Funcionamento", info["observacao"])
+        self.assertIn("Domingo não há atendimento", info["observacao"])
 
     def test_draft_summary_is_plain_text_with_brazilian_dates(self):
         brain = ScriptedBrain(
@@ -519,7 +628,7 @@ class AgentTests(TestCase):
                                 "servico": "Banho",
                                 "porte": "pequeno",
                             },
-                            "data": future_date(5),
+                            "data": bookable_iso(5),
                             "horario": "10:00",
                         },
                     )
@@ -532,7 +641,7 @@ class AgentTests(TestCase):
         PetShopAgent(brain=brain).respond(conversation, "quero banho")
 
         resumo = conversation.messages[2]["result"]["resumo_para_cliente"]
-        self.assertIn(f"Data: {br_date(5)}", resumo)
+        self.assertIn(f"Data: {bookable_br(5)}", resumo)
         self.assertIn("Horário: 10:00", resumo)
         self.assertNotIn("{", resumo)
         self.assertNotIn("[", resumo)
@@ -601,6 +710,148 @@ class AgentTests(TestCase):
         self.assertEqual(conversation.draft.details["diarias"], 3)
         self.assertEqual(conversation.draft.details["data_inicio"], br_date(7))
         self.assertEqual(conversation.draft.details["data_fim"], br_date(10))
+        self.assertEqual(
+            conversation.draft.details["disponibilidade"],
+            "a confirmar com atendente",
+        )
+        self.assertIn(
+            "não é verificada pelo sistema",
+            conversation.messages[2]["result"]["aviso"],
+        )
+
+    def test_new_proposal_supersedes_previous_for_same_animal(self):
+        data = bookable_iso()
+
+        def agendar(horario):
+            return Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": f"Banho para Mel às {horario}.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "horario": horario,
+                        },
+                    )
+                ]
+            )
+
+        brain = ScriptedBrain(
+            agendar("10:00"),
+            Turn(text="Posso registrar?"),
+            Turn(tool_calls=[ToolCall("registrar_proposta")]),
+            Turn(text="Proposta registrada como pendente."),
+            agendar("11:00"),
+            Turn(text="Posso registrar?"),
+            Turn(tool_calls=[ToolCall("registrar_proposta")]),
+            Turn(text="Proposta registrada como pendente."),
+        )
+        agent = PetShopAgent(brain=brain)
+        conversation = Conversation()
+
+        agent.respond(conversation, "quero banho às 10h")
+        agent.respond(conversation, "sim")
+        agent.respond(conversation, "muda para 11h")
+        agent.respond(conversation, "sim")
+
+        self.assertEqual(len(conversation.proposals), 2)
+        first, second = conversation.proposals
+        self.assertEqual(first.status, "substituida")
+        self.assertEqual(second.status, "pendente")
+        self.assertEqual(second.details["horario"], "11:00")
+        register_results = [
+            message["result"]
+            for message in conversation.messages
+            if message.get("name") == "registrar_proposta"
+        ]
+        self.assertEqual(register_results[-1]["substituidas"], [1])
+
+    def test_false_registration_claim_is_corrected(self):
+        data = bookable_iso()
+        brain = ScriptedBrain(
+            Turn(
+                tool_calls=[
+                    ToolCall(
+                        "preparar_proposta",
+                        {
+                            "tipo": "agendamento",
+                            "resumo": "Banho para Mel.",
+                            "dados": {
+                                "tutor": "Ana",
+                                "animal": "Mel",
+                                "servico": "Banho",
+                                "porte": "pequeno",
+                            },
+                            "data": data,
+                            "horario": "10:00",
+                        },
+                    )
+                ]
+            ),
+            Turn(text="Posso registrar essa proposta?"),
+            Turn(
+                text=(
+                    "Obrigado pela confirmação. A sua proposta foi registrada "
+                    "como pendente."
+                )
+            ),
+        )
+        agent = PetShopAgent(brain=brain)
+        conversation = Conversation()
+
+        agent.respond(conversation, "quero banho")
+        reply = agent.respond(conversation, "vai la")
+
+        self.assertEqual(conversation.proposals, [])
+        self.assertIsNotNone(conversation.draft)
+        self.assertIn("Correção: nenhuma proposta foi registrada", reply.text)
+
+    def test_payment_method_claim_is_corrected(self):
+        brain = ScriptedBrain(
+            Turn(text="Aceitamos dinheiro, cartão de crédito e Pix.")
+        )
+
+        reply = PetShopAgent(brain=brain).respond(
+            Conversation(), "quais formas de pagamento?"
+        )
+
+        self.assertIn(
+            "Correção: não tenho o cadastro das formas de pagamento",
+            reply.text,
+        )
+
+    def test_availability_claim_is_corrected(self):
+        brain = ScriptedBrain(
+            Turn(text="Temos vagas para o porte pequeno no período.")
+        )
+
+        reply = PetShopAgent(brain=brain).respond(
+            Conversation(), "tem vaga no hotel?"
+        )
+
+        self.assertIn(
+            "Correção: o sistema não consulta a agenda", reply.text
+        )
+
+    def test_truthful_availability_disclaimer_is_kept(self):
+        text = (
+            "A disponibilidade de vagas precisa ser confirmada por um "
+            "atendente humano."
+        )
+        brain = ScriptedBrain(Turn(text=text))
+
+        reply = PetShopAgent(brain=brain).respond(
+            Conversation(), "tem vaga no hotel?"
+        )
+
+        self.assertEqual(reply.text, text)
 
     def test_preparing_another_kind_requires_discarding(self):
         data = future_date()
@@ -685,8 +936,8 @@ class AgentTests(TestCase):
         )
 
     def test_correcting_a_draft_replaces_it(self):
-        data = future_date()
-        other = future_date(8)
+        data = bookable_iso()
+        other = bookable_iso(8)
         brain = ScriptedBrain(
             Turn(
                 tool_calls=[
@@ -729,7 +980,7 @@ class AgentTests(TestCase):
         PetShopAgent(brain=brain).respond(conversation, "quero banho")
 
         self.assertIsNotNone(conversation.draft)
-        self.assertEqual(conversation.draft.details["data"], br_date(8))
+        self.assertEqual(conversation.draft.details["data"], bookable_br(8))
         self.assertEqual(conversation.draft.details["horario"], "11:00")
         self.assertEqual(
             conversation.draft.summary, "Banho para Mel, novo horário."
@@ -827,6 +1078,8 @@ class AgentTests(TestCase):
         self.assertIn("porte grande não são aceitos", SYSTEM_PROMPT)
         self.assertIn("confirmação explícita", SYSTEM_PROMPT)
         self.assertIn("preparar_proposta", SYSTEM_PROMPT)
+        self.assertIn("formas de pagamento", SYSTEM_PROMPT)
+        self.assertIn("nunca afirme que há vaga", SYSTEM_PROMPT)
 
     def test_system_prompt_includes_current_date(self):
         brain = ScriptedBrain(Turn(text="Olá!"))
@@ -837,14 +1090,24 @@ class AgentTests(TestCase):
         self.assertIn(date_limits()[1].strftime("%d/%m/%Y"), prompt)
         self.assertRegex(prompt, r"\d{2}:\d{2}")
         self.assertIn("horário precisa ser depois de", prompt)
+        self.assertIn(BUSINESS_HOURS_TEXT, prompt)
+        self.assertIn("Domingo não há atendimento", prompt)
 
     def test_confirmation_detection_is_strict(self):
         self.assertTrue(PetShopAgent._is_confirmation("sim, pode registrar"))
         self.assertTrue(PetShopAgent._is_confirmation("Confirmo"))
         self.assertTrue(PetShopAgent._is_confirmation("pode reservar"))
+        self.assertTrue(PetShopAgent._is_confirmation("pode confirmar"))
+        self.assertTrue(PetShopAgent._is_confirmation("tá bom"))
+        self.assertTrue(PetShopAgent._is_confirmation("fechou"))
+        self.assertTrue(PetShopAgent._is_confirmation("bora"))
         self.assertFalse(PetShopAgent._is_confirmation("não, quero mudar"))
         self.assertFalse(PetShopAgent._is_confirmation("quero saber o preço"))
         self.assertFalse(PetShopAgent._is_confirmation("acho que sim"))
+        self.assertFalse(
+            PetShopAgent._is_confirmation("sim, mas troca o horário")
+        )
+        self.assertFalse(PetShopAgent._is_confirmation("sim, quero 11h"))
 
 
 class GeminiBrainTests(SimpleTestCase):

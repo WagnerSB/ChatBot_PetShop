@@ -14,7 +14,7 @@ o agente.
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, time
 from functools import partial
 from typing import Any, Callable, Protocol
 
@@ -41,6 +41,26 @@ WEEKDAYS = (
     "sexta-feira",
     "sábado",
     "domingo",
+)
+
+# Horário de funcionamento por dia da semana (segunda = 0).
+_WEEKDAY_HOURS = (
+    (time(8, 0), time(11, 30)),
+    (time(13, 30), time(17, 30)),
+)
+_SATURDAY_HOURS = ((time(8, 0), time(11, 30)),)
+BUSINESS_HOURS = {
+    0: _WEEKDAY_HOURS,
+    1: _WEEKDAY_HOURS,
+    2: _WEEKDAY_HOURS,
+    3: _WEEKDAY_HOURS,
+    4: _WEEKDAY_HOURS,
+    5: _SATURDAY_HOURS,
+    6: (),
+}
+BUSINESS_HOURS_TEXT = (
+    "Atendemos de segunda a sexta das 08:00 às 11:30 e das 13:30 às 17:30, "
+    "e no sábado das 08:00 às 11:30. Domingo não há atendimento."
 )
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y")
@@ -88,26 +108,57 @@ REQUIRED_PROPOSAL_FIELDS = {
 
 # A confirmação é verificada na última mensagem do cliente, e não apenas no
 # prompt: o modelo não consegue registrar uma proposta sem uma resposta
-# afirmativa posterior ao resumo.
+# afirmativa posterior ao resumo. Ressalvas e pedidos de alteração bloqueiam o
+# registro mesmo quando a frase começa com "sim".
 NEGATIVE_CONFIRMATION = re.compile(
-    r"\b(nao|nunca|jamais|espera|esperar|cancela|cancelar|deixa|mudar|"
-    r"corrigir|errado)\b"
+    r"\b(nao|nunca|jamais|espera|esperar|cancela|cancelar|deixa|mudar|muda|"
+    r"corrigir|corrige|errado|troca|trocar|altera|alterar|em vez|porem|mas)\b"
 )
 CONFIRMATION_PATTERNS = (
     re.compile(
-        r"^(sim|confirmo|confirmado|confirmamos|ok|okay|claro|fechado|"
-        r"beleza|certo|isso|exato|perfeito|aceito|vamos|"
+        r"^(sim|confirmo|confirmado|confirmamos|ok|okay|claro|fechado|fechou|"
+        r"beleza|certo|isso|exato|perfeito|aceito|vamos|bora|combinado|"
+        r"positivo|aham|uhum|"
+        r"ta (bom|certo|ok)|tudo bem|"
         r"quero (sim|isso|esse|essa)|"
-        r"pode (registrar|agendar|reservar|fazer|prosseguir|seguir|ser)|"
+        r"pode (registrar|agendar|reservar|fazer|prosseguir|seguir|ser|"
+        r"confirmar|mandar)|"
+        r"manda( ver)?|"
         r"vou querer (a|o|esse|essa|isso|sim|ele|ela)|"
         r"sim,? por favor)\b"
     ),
     re.compile(
         r"\b(confirmo|confirmado|confirmamos|"
-        r"pode (registrar|agendar|reservar|fazer|prosseguir|seguir)|"
-        r"isso mesmo|esta certo|com certeza|"
+        r"pode (registrar|agendar|reservar|fazer|prosseguir|seguir|confirmar|"
+        r"mandar)|"
+        r"isso mesmo|esta certo|com certeza|pode ser|"
         r"por favor,? (sim|pode|registre|agende|reserve))\b"
     ),
+)
+
+# O modelo já relatou registro sem que nenhuma proposta existisse. A frase é
+# detectada no código para que o cliente nunca receba essa informação falsa.
+REGISTRATION_CLAIM = re.compile(
+    r"\b(foi|foram|esta|estao) (devidamente )?"
+    r"(registrad|confirmad|concluid|agendad|reservad)\w*|"
+    r"\bproposta (foi )?registrada\b|"
+    r"\b(registrei|agendei|reservei)\b"
+)
+
+# Um "sim" que já traz outro horário ou data é uma alteração, não uma
+# confirmação do resumo apresentado.
+CHANGED_DETAIL = re.compile(r"\b\d{1,2}(:\d{2}|h\b|/\d{1,2})")
+
+# Dados que não existem no catálogo. Se o modelo os citar mesmo assim, a
+# resposta recebe uma correção explícita antes de chegar ao cliente.
+PAYMENT_METHOD = re.compile(
+    r"\b(pix|cartao|cartoes|credito|debito|dinheiro|boleto|"
+    r"transferencia|cheque)\b"
+)
+AVAILABILITY_CLAIM = re.compile(
+    r"\b(temos|tem|ha) (vagas?|disponibilidade)|"
+    r"vagas? (disponiveis?|livres?|garantidas?)|"
+    r"(esta|estao) disponiveis?\b"
 )
 
 # Limite por chamada ao Gemini; evita travar a apresentação se a rede falhar.
@@ -139,7 +190,9 @@ Regras de atendimento:
    prepare um único pedido com todos os itens.
 2. Consulte as ferramentas antes de informar qualquer preço, descrição,
    estoque ou diária. Nunca invente valores, produtos, disponibilidade, datas,
-   vacinas ou serviços que não estejam nos dados retornados.
+   vacinas, formas de pagamento, prazos de entrega ou serviços que não estejam
+   nos dados retornados. Se a informação não estiver nas ferramentas, diga que
+   precisa confirmar com um atendente humano.
 3. Não repita perguntas já respondidas. Leve em conta os dados que o cliente já
    forneceu na conversa e peça apenas o que ainda falta.
 4. Antes de preparar uma proposta, confirme os dados essenciais:
@@ -152,7 +205,9 @@ Regras de atendimento:
 6. O preço de banho e tosa depende apenas do porte do cão. Não pergunte raça,
    pelagem ou espécie para calcular o valor.
 7. Para o hotel, cães de porte grande não são aceitos: informe isso com
-   educação. A disponibilidade de vagas será confirmada por um atendente.
+   educação. O sistema não consulta agenda nem vagas: nunca afirme que há vaga
+   disponível. Prepare a reserva como proposta e avise que a disponibilidade
+   será confirmada por um atendente humano.
 8. Datas e horários: use `consultar_data_hora` quando precisar da data ou da
    hora atuais; não deduza o relógio. Toda data precisa ter dia, mês e ano. São
    aceitas datas de hoje até um ano depois de hoje: recuse datas passadas e
@@ -162,7 +217,8 @@ Regras de atendimento:
    pergunte o ano. Nas respostas ao cliente e nos campos data, data_inicio e
    data_fim use sempre o formato dd/mm/aaaa (por exemplo 05/12/2026) e o
    horário no formato HH:MM. Para o hotel, calcule as diárias pela diferença
-   entre a entrada e a saída. O horário de funcionamento é das 08:00 às 11:30 e 13:30 até às 17:30 de segunda a sexta e no sábado apenas o horário da manhã; não agende fora desse horário.
+   entre a entrada e a saída. O horário de funcionamento é informado no final
+   destas instruções: nunca invente horários diferentes e não agende fora dele.
 
 Fluxo obrigatório de confirmação:
 9. Você apenas PROPÕE. Nenhum agendamento, reserva ou pedido é efetivado sem a
@@ -176,8 +232,11 @@ Fluxo obrigatório de confirmação:
        pergunte de forma clara: "Posso registrar essa proposta?";
     d) espere a resposta do cliente na próxima mensagem;
     e) somente se o cliente responder com uma confirmação explícita (por
-       exemplo "sim", "confirmo", "pode registrar", "pode agendar", "pode
-       reservar" ou "fechado"), chame `registrar_proposta`;
+       exemplo "sim", "confirmo", "pode registrar", "pode confirmar", "pode
+       agendar", "pode reservar", "fechou", "tá bom" ou "bora"), chame
+       `registrar_proposta`. Se a resposta trouxer qualquer ressalva, troca ou
+       pedido de alteração, não registre: ajuste o resumo e peça confirmação de
+       novo;
     f) depois de registrar, diga que a proposta está pendente de aprovação de
        um atendente humano. Nunca afirme que o agendamento, a reserva ou o
        pedido foi confirmado ou concluído.
@@ -187,9 +246,9 @@ Fluxo obrigatório de confirmação:
     resumo. Sem uma resposta afirmativa do cliente, a proposta não deve ser
     registrada.
 12. Se o cliente mudar qualquer dado depois do resumo, prepare uma nova proposta
-    com os dados corrigidos e peça confirmação outra vez. Se já houver uma
-    proposta registrada, avise que a nova a substitui e que a anterior não foi
-    aprovada.
+    com os dados corrigidos e peça confirmação outra vez. Ao registrar a nova
+    proposta, a anterior do mesmo animal é marcada automaticamente como
+    substituída e deixa de ficar pendente; informe isso ao cliente.
 13. Se o cliente desistir ou mudar para outra operação, use
     `descartar_rascunho` antes de preparar a nova proposta. Se disser "não",
     "espera", "quero mudar" ou pedir outra coisa, não registre a proposta:
@@ -198,7 +257,9 @@ Fluxo obrigatório de confirmação:
     orçamento final pode depender de avaliação presencial quando houver
     características que alterem o valor.
 15. Se faltar uma informação no catálogo, diga que precisa confirmar com um
-    atendente humano e use `encaminhar_para_atendente`.
+    atendente humano e use `encaminhar_para_atendente`. Isso vale para formas de
+    pagamento, disponibilidade de vagas, vacinas, entrega e qualquer dado que as
+    ferramentas não retornem: não responda de memória nem invente.
 16. Se o cliente pedir atendimento humano, reclamar ou relatar problema com
     pedido, use `encaminhar_para_atendente` e avise que a conversa será
     encaminhada.
@@ -234,7 +295,7 @@ class Turn:
     raw: Any = None
 
 
-@dataclass(frozen=True)
+@dataclass
 class Proposal:
     id: int
     kind: str
@@ -315,6 +376,11 @@ class PetShopAgent:
 
             if not turn.tool_calls:
                 text = turn.text.strip() or FALLBACK_TEXT
+                new_proposals = conversation.proposals[first_new_proposal:]
+                text = self._guard_registration_claim(
+                    conversation, text, bool(new_proposals)
+                )
+                text = self._guard_unsupported_claims(text)
                 if turn.text.strip() and conversation.draft is not None:
                     conversation.draft.presented = True
                 conversation.messages.append(
@@ -322,7 +388,7 @@ class PetShopAgent:
                 )
                 return AgentReply(
                     text=text,
-                    proposals=conversation.proposals[first_new_proposal:],
+                    proposals=new_proposals,
                 )
 
             conversation.messages.append(
@@ -377,7 +443,9 @@ class PetShopAgent:
             f"{settings.TIME_ZONE}. Datas aceitas para agendamento e reserva: de "
             f"{today:%d/%m/%Y} até {limit:%d/%m/%Y} (no máximo um ano à frente). "
             f"Se a data for hoje, o horário precisa ser depois de {now:%H:%M}. "
-            "Toda data e horário propostos devem estar nesse intervalo."
+            "Toda data e horário propostos devem estar nesse intervalo. "
+            f"Funcionamento: {BUSINESS_HOURS_TEXT} Nunca informe horários "
+            "diferentes destes."
         )
 
     def _build_tools(self, conversation: Conversation) -> dict[str, Tool]:
@@ -559,7 +627,8 @@ class PetShopAgent:
             "limite": f"{limit:%d/%m/%Y}",
             "observacao": (
                 f"Datas aceitas: de {today:%d/%m/%Y} até {limit:%d/%m/%Y}, "
-                "no formato dd/mm/aaaa."
+                "no formato dd/mm/aaaa. "
+                f"Funcionamento: {BUSINESS_HOURS_TEXT}"
             ),
         }
 
@@ -667,6 +736,18 @@ class PetShopAgent:
                         f"{now:%H:%M} ao cliente."
                     )
                 }
+            intervals = BUSINESS_HOURS[start.weekday()]
+            if not any(
+                open_time <= start_time <= close_time
+                for open_time, close_time in intervals
+            ):
+                return {
+                    "erro": (
+                        f"o pet shop não atende {WEEKDAYS[start.weekday()]} "
+                        f"às {start_time:%H:%M}. {BUSINESS_HOURS_TEXT} "
+                        "Peça outro dia e horário ao cliente."
+                    )
+                }
             details["data"] = f"{start:%d/%m/%Y}"
             details["horario"] = f"{start_time:%H:%M}"
             details.pop("data_inicio", None)
@@ -723,6 +804,7 @@ class PetShopAgent:
             details["data_inicio"] = f"{start:%d/%m/%Y}"
             details["data_fim"] = f"{end:%d/%m/%Y}"
             details["diarias"] = (end - start).days
+            details["disponibilidade"] = "a confirmar com atendente"
 
         conversation.draft = ProposalDraft(
             kind=kind,
@@ -730,7 +812,7 @@ class PetShopAgent:
             details=details,
             user_count=conversation.user_count,
         )
-        return {
+        result = {
             "status": "rascunho",
             "resumo": summary,
             "detalhes": details,
@@ -742,6 +824,13 @@ class PetShopAgent:
                 "chamar registrar_proposta."
             ),
         }
+        if kind == "reserva":
+            result["aviso"] = (
+                "A disponibilidade de vagas não é verificada pelo sistema. "
+                "Não afirme que há vaga; diga ao cliente que a disponibilidade "
+                "será confirmada por um atendente humano."
+            )
+        return result
 
     def _register_proposal(self, conversation: Conversation):
         draft = conversation.draft
@@ -775,10 +864,50 @@ class PetShopAgent:
                     "explícita; não registre a proposta e pergunte novamente"
                 )
             }
+        superseded = self._supersede_pending(
+            conversation, draft.kind, draft.details
+        )
         conversation.draft = None
-        return self._append_proposal(
+        result = self._append_proposal(
             conversation, draft.kind, draft.summary, draft.details
         )
+        if superseded:
+            result["substituidas"] = superseded
+            result["mensagem"] = (
+                "Proposta registrada como pendente. A proposta anterior de "
+                f"id {', '.join(str(item) for item in superseded)} foi "
+                "marcada como substituída e não está mais pendente. Um "
+                "atendente humano precisa aprovar a proposta atual."
+            )
+        return result
+
+    def _supersede_pending(
+        self,
+        conversation: Conversation,
+        kind: str,
+        details: dict[str, Any],
+    ) -> list[int]:
+        """Marca propostas pendentes do mesmo animal como substituídas.
+
+        Vale para agendamento e reserva: um novo horário ou período para o
+        mesmo animal não pode deixar duas propostas conflitantes pendentes.
+        Pedidos são mantidos, pois podem se referir a itens diferentes.
+        """
+        if kind not in ("agendamento", "reserva"):
+            return []
+        animal = catalog.normalize(str(details.get("animal", "")))
+        if not animal:
+            return []
+        replaced = []
+        for proposal in conversation.proposals:
+            if proposal.kind != kind or proposal.status != "pendente":
+                continue
+            other = catalog.normalize(str(proposal.details.get("animal", "")))
+            if other != animal:
+                continue
+            proposal.status = "substituida"
+            replaced.append(proposal.id)
+        return replaced
 
     def _discard_draft(self, conversation: Conversation):
         if conversation.draft is None:
@@ -837,11 +966,66 @@ class PetShopAgent:
         return ""
 
     @staticmethod
+    def _claims_registration(text: str) -> bool:
+        normalized = catalog.normalize(text)
+        for match in REGISTRATION_CLAIM.finditer(normalized):
+            prefix = normalized[max(0, match.start() - 30) : match.start()]
+            if re.search(r"\b(nao|ainda nao|sem)\b", prefix):
+                continue
+            return True
+        return False
+
+    def _guard_registration_claim(
+        self, conversation: Conversation, text: str, registered: bool
+    ) -> str:
+        """Impede que o cliente receba a informação de um registro inexistente.
+
+        Se o modelo disser que a proposta foi registrada, mas nenhuma proposta
+        foi criada neste turno e ainda há rascunho pendente, acrescenta uma
+        correção explícita. A validação fica no código, não só no prompt.
+        """
+        if registered or conversation.draft is None:
+            return text
+        if not self._claims_registration(text):
+            return text
+        return (
+            text
+            + "\n\nCorreção: nenhuma proposta foi registrada ainda. "
+            "Preciso da sua confirmação explícita do resumo para registrá-la."
+        )
+
+    @staticmethod
+    def _guard_unsupported_claims(text: str) -> str:
+        """Corrige respostas que citem dados ausentes do catálogo.
+
+        Formas de pagamento e disponibilidade de vagas não são cadastradas. Se
+        o modelo as afirmar mesmo assim, o cliente recebe uma correção
+        explícita, independentemente do prompt.
+        """
+        normalized = catalog.normalize(text)
+        notes = []
+        if PAYMENT_METHOD.search(normalized):
+            notes.append(
+                "Correção: não tenho o cadastro das formas de pagamento; "
+                "um atendente humano precisa confirmar quais são aceitas."
+            )
+        if AVAILABILITY_CLAIM.search(normalized):
+            notes.append(
+                "Correção: o sistema não consulta a agenda; a disponibilidade "
+                "de vagas precisa ser confirmada por um atendente humano."
+            )
+        if not notes:
+            return text
+        return text + "\n\n" + "\n\n".join(notes)
+
+    @staticmethod
     def _is_confirmation(text: str) -> bool:
         normalized = catalog.normalize(text)
         if not normalized:
             return False
         if NEGATIVE_CONFIRMATION.search(normalized):
+            return False
+        if CHANGED_DETAIL.search(normalized):
             return False
         return any(
             pattern.search(normalized) for pattern in CONFIRMATION_PATTERNS

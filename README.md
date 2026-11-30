@@ -63,8 +63,14 @@ Durante a conversa, `/ajuda` mostra os comandos, `/limpar` reinicia o histórico
 O agente apenas **propõe**: agendamentos, reservas e pedidos aparecem como propostas pendentes e não
 são gravados no banco. Nada é efetivado sem aprovação de um atendente humano. Antes de registrar, ele
 apresenta um rascunho em texto simples e espera a confirmação explícita do cliente. Datas são aceitas
-de hoje até um ano à frente, sempre no formato `dd/mm/aaaa`. Antes de registrar, ele
-apresenta um resumo e pede confirmação explícita ao cliente; datas passadas são recusadas.
+de hoje até um ano à frente, sempre no formato `dd/mm/aaaa`, e datas passadas são recusadas. Uma
+mensagem pode reunir banho e tosa, hotel e produtos: o agente prepara uma proposta por operação,
+apresenta todos os resumos juntos e, depois de uma única confirmação, registra todas as propostas.
+
+As regras de comportamento ficam em [`skills/`](skills/README.md), separadas por grupo e carregadas
+por `app/core/skills.py`. O prompt do sistema é totalmente estático; a data e a hora atuais vão no
+bloco `[Contexto atual]` da mensagem mais recente do cliente, para favorecer o cache de entrada do
+Gemini.
 
 ## Atualizar um banco existente
 

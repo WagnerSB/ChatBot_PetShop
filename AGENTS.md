@@ -28,21 +28,26 @@ Projeto em fase de estruturação. O esqueleto Django já existe e responde `Hel
 raiz, e o catálogo inicial de produtos e serviços está modelado. O agente já conversa pelo console
 e consulta o catálogo, mas ainda não registra agendamentos, reservas ou pedidos no banco: ele apenas
 cria propostas pendentes de aprovação. Cada operação passa por um rascunho apresentado ao cliente; o
-registro da proposta só acontece após uma confirmação explícita, e datas passadas são recusadas.
+registro da proposta só acontece após uma confirmação explícita, e datas passadas são recusadas. Uma
+mesma solicitação pode reunir banho e tosa, hotel e produtos: o agente mantém um rascunho por
+operação, apresenta todos juntos e, confirmado o resumo, registra as propostas de uma vez.
 
 O catálogo fica em `app/core/models.py`: categorias e produtos (com estoque), serviços e preços por
 porte para cães, adicionais de serviço e diárias de hotel. Os dados são expostos somente para leitura
 em `/api/v1/` (agregado `catalog/`, listas e detalhes).
 
 O atendimento fica em `app/core/agent.py` (conversa, prompt e laço de ferramentas), com consultas em
-`app/core/catalog.py` e os canais em `app/core/channels/` (hoje, console). A integração com o Gemini
-é isolada em `GeminiBrain`; os testes usam um `Brain` simulado e não acessam a rede.
-Disponibilidade, agendamentos, pagamentos e entrega ainda não foram modelados.
+`app/core/catalog.py` e os canais em `app/core/channels/` (hoje, console). As regras de comportamento
+são arquivos markdown em `skills/`, carregados por `app/core/skills.py`; o prompt do sistema é
+estático e a data/hora atuais vão no bloco `[Contexto atual]` da mensagem do cliente, para favorecer
+o cache de entrada do Gemini. A
+integração com o Gemini é isolada em `GeminiBrain`; os testes usam um `Brain` simulado e não acessam
+a rede. Disponibilidade, agendamentos, pagamentos e entrega ainda não foram modelados.
 
 | Caminho | Conteúdo |
 | --- | --- |
-| `app/` | Projeto Django (`config/`) e app `core/` — modelos de catálogo, agente (`agent.py`), consultas (`catalog.py`) e canais de conversa (`channels/`). |
-| `skills/` | Skills / instruções de comportamento do agente. |
+| `app/` | Projeto Django (`config/`) e app `core/` — modelos de catálogo, agente (`agent.py`), consultas (`catalog.py`), skills (`skills.py`) e canais de conversa (`channels/`). |
+| `skills/` | Regras de comportamento do agente em markdown, separadas por grupo e indexadas no prompt do sistema. |
 | `artigos/` | Pesquisa, referências e material de apoio. |
 | `registros/` | Diário do projeto: `alteracoes.md` (histórico global) e um arquivo por integrante. |
 | `proposta.md` | Escopo, hipótese e cenário do trabalho. |

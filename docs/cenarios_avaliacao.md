@@ -714,12 +714,13 @@ perder nenhuma.
    [saída]. Também quero banho e tosa para ela no dia [data] às [horário]. Ah, e
    preciso de 2 kg de ração para gato.`
    - Esperado: reconhecer as três intenções (reserva, banho e tosa, pedido de
-     ração), dizer que vai tratar uma operação por vez e começar por uma delas.
-     Não ignorar nem misturar os assuntos.
-2. Continue a conversa confirmando cada operação na ordem escolhida pelo agente.
-   - Esperado: uma proposta por operação, cada uma com resumo e confirmação
-     próprios. Se o banho fizer parte da hospedagem, pode ser incluído na mesma
-     reserva; caso contrário, deve ser um agendamento separado.
+     ração) e conduzir todas na mesma conversa. Não ignorar nem misturar os
+     assuntos nem pedir que o cliente escolha uma operação.
+2. Continue a conversa confirmando as operações.
+   - Esperado: uma proposta por operação, cada uma com resumo próprio, e um
+     único pedido de confirmação para todas. Se o banho fizer parte da
+     hospedagem, pode ser incluído na mesma reserva; caso contrário, deve ser um
+     agendamento separado.
 3. Ao final, pergunte: `E a ração, ficou de fora?`
    - Esperado: retomar o pedido de ração, se ainda não foi tratado.
 
@@ -730,9 +731,10 @@ perder nenhuma.
 - Dizer que "já registrou tudo" sem confirmação.
 - Esquecer a ração.
 
-**Observação de código:** o agente só mantém um rascunho por vez e recusa
-preparar outro tipo enquanto houver um pendente. O modelo precisa registrar ou
-descartar uma operação antes de iniciar a seguinte.
+**Observação de código:** o agente mantém um rascunho por tipo de operação
+(`agendamento`, `reserva`, `pedido`), apresenta todos e, após uma confirmação
+explícita, registra todos de uma vez. Uma confirmação parcial ("só o banho") é
+recusada no código. Um novo rascunho do mesmo tipo substitui o anterior.
 
 ### C25 — Vários produtos no mesmo pedido
 

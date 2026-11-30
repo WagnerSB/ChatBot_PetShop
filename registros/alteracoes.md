@@ -302,3 +302,66 @@
 - `manage.py check` sem problemas.
 - `manage.py test` com 65 testes aprovados.
 - Reexecução real dos cenários C08, C13, C15, C18 e C22 com o Gemini, todos aprovados.
+
+## [2026-11-29 20:45] - Skills em markdown, prompt indexado e cache de entrada
+
+**Descrição:**
+- Reorganizadas as regras de comportamento do atendente em arquivos markdown na pasta `skills/`, separados por grupo: atendimento, formato, propostas, datas e horários, banho e tosa, hotel e produtos.
+- Cada skill tem cabeçalho com nome, arquivo, quando se aplica, regras de negócio relacionadas e link para o índice. O índice `skills/README.md` linka todos os arquivos.
+- Criado `app/core/skills.py`, que carrega as skills e monta o prompt do sistema na mesma ordem em todas as conversas. As regras comuns ficam no início, seguidas do índice e das skills dos setores.
+- O prompt do sistema ficou totalmente estático. A data e a hora atuais passaram para o bloco `[Contexto atual]` no fim da mensagem mais recente do cliente. Assim, o prefixo da requisição (system instruction + ferramentas + histórico) permanece igual entre turnos e pode ser reutilizado pelo cache de entrada do Gemini, sem um trecho dinâmico no meio do prompt.
+- A mensagem do cliente guarda o texto original em `client_text`; a detecção de confirmação usa esse campo para que datas e horários do bloco de contexto não sejam confundidos com uma alteração do pedido.
+- Convertidos os dados operacionais em tabelas markdown: áreas e escopo, dados obrigatórios por operação, fluxo de confirmação, formatos de data/hora e horário de funcionamento.
+- `app/core/agent.py` passou a importar `SYSTEM_PROMPT` de `app/core/skills.py` e ganhou `_context_text` e `_user_message` para montar o contexto dinâmico no fim da mensagem.
+- Adicionados testes que verificam cabeçalho e link de cada skill, indexação no prompt, existência dos arquivos, prompt estático separado do contexto dinâmico e data/hora na mensagem do cliente.
+- Reforçada a separação de operações após um teste real com múltiplas intenções: a skill de propostas ganhou a regra P10, `_prepare_proposal` recusa `itens` em agendamento ou reserva e `_filled` passou a tratar placeholders como "Não informado" como dado ausente.
+- Verificado com o Gemini real (`gemini-3.5-flash`) um atendimento de banho: o agente consultou o preço, pediu os dados faltantes, apresentou o resumo em texto simples e registrou a proposta como pendente após a confirmação. Em um segundo teste, com banho e ração na mesma mensagem, o agente separou as operações, pediu o tutor e tratou o produto sem misturar as propostas. Não foi possível medir numericamente o ganho de cache; a estrutura foi organizada para prefixo estável.
+- Nenhuma dependência nova foi adicionada.
+
+**Arquivos modificados:**
+- `skills/README.md` — índice das skills com links e ordem de montagem do prompt.
+- `skills/atendimento.md` — papel, escopo, regras gerais, uso do bloco `[Contexto atual]` e encaminhamento humano.
+- `skills/formato.md` — formato das respostas ao cliente.
+- `skills/propostas.md` — fluxo de rascunho, confirmação, registro, substituição e separação de operações.
+- `skills/datas_horarios.md` — limites, formatos, funcionamento e cálculo de diárias.
+- `skills/banho_tosa.md` — regras e dados do agendamento de banho e tosa.
+- `skills/hotel.md` — regras, portes aceitos, disponibilidade e dados da reserva.
+- `skills/produtos.md` — regras de consulta, estoque e pedido de produtos.
+- `app/core/skills.py` — carregamento das skills, índice e montagem do prompt estático.
+- `app/core/agent.py` — importação do prompt montado, remoção do prompt literal, contexto dinâmico no fim da mensagem do cliente, texto original preservado em `client_text`, bloqueio de mistura de produtos com agendamento/reserva e tratamento de placeholders.
+- `app/core/test_agent.py` — testes de skills, indexação, prompt estático, contexto dinâmico na mensagem do cliente, mistura de operações e placeholders.
+- `AGENTS.md` — estrutura e descrição das skills atualizadas.
+- `README.md` — referência à pasta `skills/` e ao carregamento pelo `app/core/skills.py`.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py test` com 70 testes aprovados.
+- Atendimento real com o Gemini (`gemini-3.5-flash`): banho para porte pequeno em 30/11/2026 às 10:00, resumo em texto simples e proposta registrada como pendente após confirmação.
+- Atendimento real com múltiplas intenções (banho + ração): operações separadas, tutor solicitado e produto tratado sem misturar propostas.
+
+## [2026-11-29 22:23] - Várias operações na mesma solicitação
+
+**Descrição:**
+- Revogada a regra de "uma operação por vez": o cliente pode pedir banho e tosa, hotel e produtos na mesma mensagem e receber todas as propostas juntas.
+- `Conversation` passou a manter a lista `drafts`, com um rascunho por tipo de operação (`agendamento`, `reserva`, `pedido`). Preparar de novo o mesmo tipo substitui apenas aquele rascunho e mantém os demais.
+- `preparar_proposta` não recusa mais a existência de rascunho de outro tipo. A recusa de `itens` em agendamento ou reserva continua, agora orientando a preparar um pedido separado na mesma conversa.
+- `registrar_proposta` registra de uma vez todos os rascunhos preparados, desde que todos tenham sido apresentados e a última mensagem do cliente seja uma confirmação explícita. Com mais de um rascunho, uma confirmação parcial ("só o banho") é recusada no código para que o modelo confirme o conjunto.
+- `descartar_rascunho` descarta todos os rascunhos pendentes e informa os tipos descartados; o encaminhamento humano também limpa todos os rascunhos.
+- Skills: A2 e P10 reescritas para atender todas as intenções e preparar uma proposta por operação, com apresentação e confirmação conjuntas. P1 a P4 ajustadas para o plural.
+- `docs/cenarios_avaliacao.md`: cenário C24 e observação de código atualizados para o novo comportamento.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — lista de rascunhos, registro em lote, recusa de confirmação parcial, descarte de todos os rascunhos e textos das ferramentas.
+- `app/core/test_agent.py` — testes de várias operações preparadas e registradas juntas, substituição do mesmo tipo, coexistência de tipos diferentes e confirmação parcial.
+- `skills/atendimento.md` — regra A2.
+- `skills/propostas.md` — P1 a P4, P10 e fluxo de confirmação.
+- `docs/cenarios_avaliacao.md` — cenário C24 e observação de código.
+- `AGENTS.md` — estado atual com várias operações por solicitação.
+- `README.md` — descrição do fluxo de confirmação conjunta.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py test` com 73 testes aprovados.
+- Atendimento real com o Gemini (`gemini-3.5-flash-lite`): "banho e tosa para a Mel amanhã às 16h, hotel até quarta à tarde e ração para gato" gerou três rascunhos (agendamento, reserva e pedido), apresentou os três resumos e, após "pode registrar as três", registrou as três propostas como pendentes.
+- Atendimento real de confirmação parcial: com banho e ração preparados, "só o banho, pode registrar" não registrou nada; o agente voltou a apresentar apenas o banho e pediu nova confirmação.

@@ -94,3 +94,10 @@ def format_details(details, indent: str = "    ") -> list[str]:
 def as_text(details) -> str:
     """Bloco de texto com os campos, usado para o agente copiar ao cliente."""
     return "\n".join(format_details(details, indent="  "))
+
+
+def format_brl(amount) -> str:
+    """Valor em reais no formato das respostas: R$ 1.234,56."""
+    text = f"{Decimal(str(amount)):,.2f}"
+    text = text.replace(",", "_").replace(".", ",").replace("_", ".")
+    return f"R$ {text}"

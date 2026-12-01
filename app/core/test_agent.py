@@ -421,6 +421,125 @@ class AgentTests(TestCase):
         ]
         self.assertIn("apenas parte das propostas", results[-1]["erro"])
 
+    def _two_operations_with_values(self, hotel_value, banho_value=50):
+        data = bookable_iso(1)
+        return Turn(
+            tool_calls=[
+                ToolCall(
+                    "preparar_proposta",
+                    {
+                        "tipo": "agendamento",
+                        "resumo": "Banho para Mel.",
+                        "dados": {
+                            "tutor": "Ana",
+                            "animal": "Mel",
+                            "servico": "Banho",
+                            "porte": "pequeno",
+                        },
+                        "data": data,
+                        "horario": "16:00",
+                        "valor": banho_value,
+                    },
+                ),
+                ToolCall(
+                    "preparar_proposta",
+                    {
+                        "tipo": "reserva",
+                        "resumo": "Hotel para Mel.",
+                        "dados": {
+                            "tutor": "Ana",
+                            "animal": "Mel",
+                            "porte": "pequeno",
+                        },
+                        "data": data,
+                        "data_fim": bookable_iso(4),
+                        "valor": hotel_value,
+                    },
+                ),
+            ]
+        )
+
+    def test_estimated_total_is_summed_in_the_tool_result(self):
+        brain = ScriptedBrain(
+            self._two_operations_with_values("240,00"),
+            Turn(text="Posso registrar as duas propostas?"),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "banho e hotel")
+
+        results = [
+            message["result"]
+            for message in conversation.messages
+            if message.get("name") == "preparar_proposta"
+        ]
+        self.assertNotIn("total_estimado", results[0])
+        self.assertEqual(results[1]["total_estimado"], "R$ 290,00")
+        self.assertEqual(conversation.drafts[0].details["valor"], "R$ 50,00")
+        self.assertEqual(conversation.drafts[1].details["valor"], "R$ 240,00")
+
+    def test_summary_ends_with_the_estimated_total(self):
+        brain = ScriptedBrain(
+            self._two_operations_with_values("240,00"),
+            Turn(text="Posso registrar as duas propostas?"),
+        )
+
+        reply = PetShopAgent(brain=brain).respond(
+            Conversation(), "banho e hotel"
+        )
+
+        self.assertTrue(
+            reply.text.endswith(
+                "Total estimado: R$ 290,00\n\nPosso registrar as duas "
+                "propostas?"
+            ),
+            reply.text,
+        )
+
+    def test_total_line_is_not_duplicated(self):
+        brain = ScriptedBrain(
+            self._two_operations_with_values("240,00"),
+            Turn(text="Total estimado: R$ 290,00. Posso registrar?"),
+        )
+
+        reply = PetShopAgent(brain=brain).respond(
+            Conversation(), "banho e hotel"
+        )
+
+        self.assertEqual(reply.text.count("Total estimado"), 1)
+
+    def test_total_is_omitted_when_a_proposal_has_no_value(self):
+        brain = ScriptedBrain(
+            self._two_operations_with_values(""),
+            Turn(text="Posso registrar as duas propostas?"),
+        )
+        conversation = Conversation()
+
+        reply = PetShopAgent(brain=brain).respond(
+            conversation, "banho e hotel"
+        )
+
+        self.assertNotIn("Total estimado", reply.text)
+        results = [
+            message["result"]
+            for message in conversation.messages
+            if message.get("name") == "preparar_proposta"
+        ]
+        self.assertNotIn("total_estimado", results[-1])
+
+    def test_value_accepts_brazilian_number_format(self):
+        brain = ScriptedBrain(
+            self._two_operations_with_values("R$ 1.234,56"),
+            Turn(text="Posso registrar as duas propostas?"),
+        )
+        conversation = Conversation()
+
+        PetShopAgent(brain=brain).respond(conversation, "banho e hotel")
+
+        self.assertEqual(
+            conversation.drafts[1].details["valor"], "R$ 1.234,56"
+        )
+
     def test_proposal_cannot_be_registered_in_the_same_turn(self):
         data = future_date()
         brain = ScriptedBrain(

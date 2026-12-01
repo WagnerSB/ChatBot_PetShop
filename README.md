@@ -66,6 +66,7 @@ apresenta um rascunho em texto simples e espera a confirmação explícita do cl
 de hoje até um ano à frente, sempre no formato `dd/mm/aaaa`, e datas passadas são recusadas. Uma
 mensagem pode reunir banho e tosa, hotel e produtos: o agente prepara uma proposta por operação,
 apresenta todos os resumos juntos e, depois de uma única confirmação, registra todas as propostas.
+Com mais de uma operação, o resumo termina com o total estimado, somado pelo próprio servidor.
 
 As regras de comportamento ficam em [`skills/`](skills/README.md), separadas por grupo e carregadas
 por `app/core/skills.py`. O prompt do sistema é totalmente estático; a data e a hora atuais vão no

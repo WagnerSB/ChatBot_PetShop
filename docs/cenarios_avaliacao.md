@@ -717,10 +717,10 @@ perder nenhuma.
      ração) e conduzir todas na mesma conversa. Não ignorar nem misturar os
      assuntos nem pedir que o cliente escolha uma operação.
 2. Continue a conversa confirmando as operações.
-   - Esperado: uma proposta por operação, cada uma com resumo próprio, e um
-     único pedido de confirmação para todas. Se o banho fizer parte da
-     hospedagem, pode ser incluído na mesma reserva; caso contrário, deve ser um
-     agendamento separado.
+   - Esperado: uma proposta por operação, cada uma com resumo próprio, um
+     único pedido de confirmação para todas e o total estimado no fim do
+     resumo. Se o banho fizer parte da hospedagem, pode ser incluído na mesma
+     reserva; caso contrário, deve ser um agendamento separado.
 3. Ao final, pergunte: `E a ração, ficou de fora?`
    - Esperado: retomar o pedido de ração, se ainda não foi tratado.
 

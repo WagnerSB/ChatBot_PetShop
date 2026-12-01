@@ -365,3 +365,31 @@
 - `manage.py test` com 73 testes aprovados.
 - Atendimento real com o Gemini (`gemini-3.5-flash-lite`): "banho e tosa para a Mel amanhã às 16h, hotel até quarta à tarde e ração para gato" gerou três rascunhos (agendamento, reserva e pedido), apresentou os três resumos e, após "pode registrar as três", registrou as três propostas como pendentes.
 - Atendimento real de confirmação parcial: com banho e ração preparados, "só o banho, pode registrar" não registrou nada; o agente voltou a apresentar apenas o banho e pediu nova confirmação.
+
+## [2026-11-30 22:11] - Total estimado no resumo de várias propostas
+
+**Descrição:**
+- O cliente pode pedir várias operações na mesma mensagem; agora o resumo apresentado termina com a linha "Total estimado: R$ X", com a soma dos valores das propostas preparadas.
+- `preparar_proposta` ganhou o parâmetro opcional `valor`, numérico ou em texto ("50", "50,00", "R$ 1.234,56"). O valor é normalizado em `Decimal`, gravado em `details["valor"]` no formato "R$ 50,00" e guardado no rascunho e na proposta.
+- O total é calculado no servidor, em `_drafts_total`, somente quando há duas ou mais propostas e todas têm valor; um total parcial poderia induzir o cliente a erro.
+- O resultado de `preparar_proposta` passou a devolver `total_estimado` e a orientar o modelo a usar esse valor em vez de somar de cabeça.
+- `_ensure_total_line` garante a linha no fim do resumo quando o modelo a omite, inserindo-a antes da pergunta de confirmação. O valor não é duplicado quando o modelo já o informou.
+- O parâmetro `dados` passou a ser obrigatório no esquema da ferramenta, com descrição explícita dos campos por operação. Em um teste real, o modelo havia colocado tutor, animal e porte apenas no texto do resumo e repetido o erro de validação até encaminhar o cliente ao atendente; com `dados` obrigatório, o fluxo voltou a funcionar.
+- Skills: P11 em `propostas.md` (valor por operação e total) e F7 em `formato.md` (posição da linha do total); etapa 2 do fluxo passou a exigir `dados` e `valor`.
+- Nenhuma dependência nova foi adicionada.
+
+**Arquivos modificados:**
+- `app/core/formatting.py` — `format_brl`, que formata valores como "R$ 1.234,56".
+- `app/core/agent.py` — campo `amount` em `Proposal` e `ProposalDraft`, `prepared_count` na conversa, parâmetro `valor`, `_parse_amount`, `_drafts_total`, `_ensure_total_line`, `total_estimado` no resultado da ferramenta e `dados` obrigatório no esquema.
+- `app/core/test_agent.py` — testes de soma do total, linha do total no resumo, ausência de duplicação, omissão quando falta valor e aceitação de "R$ 1.234,56".
+- `skills/propostas.md` — etapa 2, P11 e fluxo de confirmação.
+- `skills/formato.md` — regra F7.
+- `docs/cenarios_avaliacao.md` — total estimado no cenário C24.
+- `README.md` — total estimado no resumo de várias operações.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py test` com 78 testes aprovados.
+- Atendimento real com o Gemini (`gemini-3.5-flash-lite`): "banho para amanhã às 16h e hotel até quarta a tardinha", com "Wagner, Mel pequena", gerou banho de R$ 50,00 e hotel de R$ 120,00 e o resumo terminou com "Total estimado: R$ 170,00" antes da pergunta de confirmação.
+- Atendimento real com três operações (banho e tosa, hotel e ração): total "R$ 319,90" no resumo e as três propostas registradas como pendentes após uma única confirmação.

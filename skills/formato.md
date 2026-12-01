@@ -16,3 +16,4 @@
 | F4 | Ao listar produtos, serviços ou itens, escreva uma linha por item, por exemplo: "Ração Premium 15 kg - 2 unidades - R$ 189,90". |
 | F5 | Não repita o catálogo inteiro; ofereça apenas o que responde à pergunta. |
 | F6 | Use o campo `resumo_para_cliente` devolvido por `preparar_proposta` ao apresentar a proposta. |
+| F7 | Com duas ou mais propostas na mesma solicitação, escreva "Total estimado: R$ X" logo antes da pergunta de confirmação, com a soma dos valores estimados. |

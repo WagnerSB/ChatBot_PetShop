@@ -497,8 +497,11 @@ class PetShopAgent:
                         "dados": {
                             "type": "object",
                             "description": (
-                                "Campos coletados: tutor, animal, porte, "
-                                "servico, itens, valores etc."
+                                "Campos estruturados da operação. Preencha aqui, "
+                                "e não apenas no resumo: tutor e animal sempre; "
+                                "servico e porte no agendamento; porte na "
+                                "reserva; itens no pedido (produto, quantidade "
+                                "e preço)."
                             ),
                         },
                         "data": {
@@ -536,7 +539,7 @@ class PetShopAgent:
                             ),
                         },
                     },
-                    "required": ["tipo", "resumo"],
+                    "required": ["tipo", "resumo", "dados"],
                 },
                 func=partial(self._prepare_proposal, conversation),
             ),
@@ -1023,7 +1026,8 @@ class PetShopAgent:
         """Garante o total estimado no fim do resumo de várias propostas.
 
         O total é calculado no código, e não pelo modelo. Se o resumo deste
-        turno não trouxer o valor, ele é acrescentado ao final.
+        turno não trouxer o valor, ele entra antes da pergunta final, para o
+        cliente ver o total logo antes de confirmar.
         """
         if conversation.prepared_count <= prepared_before:
             return text
@@ -1033,7 +1037,12 @@ class PetShopAgent:
         rendered = format_brl(total)
         if rendered in text:
             return text
-        return f"{text}\n\nTotal estimado: {rendered}"
+        line = f"Total estimado: {rendered}"
+        paragraphs = text.split("\n\n")
+        if paragraphs[-1].strip().endswith("?"):
+            paragraphs.insert(len(paragraphs) - 1, line)
+            return "\n\n".join(paragraphs)
+        return f"{text}\n\n{line}"
 
     @staticmethod
     def _claims_registration(text: str) -> bool:
@@ -1110,6 +1119,33 @@ class PetShopAgent:
             except ValueError:
                 continue
         return None
+
+    @staticmethod
+    def _parse_amount(value) -> Decimal | None:
+        """Converte o valor informado em reais para Decimal.
+
+        Aceita número ou texto como "50", "50.00", "50,00" e "R$ 1.234,56".
+        Devolve None quando o valor não pode ser interpretado.
+        """
+        if value is None or isinstance(value, bool):
+            return None
+        if isinstance(value, (int, float, Decimal)):
+            amount = Decimal(str(value))
+        elif isinstance(value, str):
+            text = value.strip().replace("R$", "").replace(" ", "")
+            if not text:
+                return None
+            if "," in text:
+                text = text.replace(".", "").replace(",", ".")
+            try:
+                amount = Decimal(text)
+            except InvalidOperation:
+                return None
+        else:
+            return None
+        if not amount.is_finite() or amount < 0:
+            return None
+        return amount.quantize(Decimal("0.01"))
 
     @staticmethod
     def _parse_time(value):

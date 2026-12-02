@@ -45,7 +45,7 @@ preços e estoques são fictícios; ajuste-os pelo admin antes de usar dados rea
 ## Atendente no console
 
 O agente conversa no terminal e consulta o catálogo do banco de dados. Para usar, informe uma chave
-do Google Gemini no `.env` (obtida em <https://aistudio.google.com/apikey>):
+do Google Gemini no `.env` (obtida em [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey)):
 
 ```bash
 # .env
@@ -99,16 +99,16 @@ Se o `.env.example` ganhou novas variáveis, compare com o seu `.env` e atualize
 
 O catálogo pode ser consultado por rotas `GET` em `/api/v1/`:
 
-| Rota | Conteúdo |
-| --- | --- |
-| `/api/v1/catalog/` | Categorias, produtos, serviços, adicionais e diárias em uma única resposta. |
-| `/api/v1/categories/` | Categorias de produtos. |
-| `/api/v1/products/` | Lista de produtos. |
-| `/api/v1/products/<id>/` | Detalhe de um produto. |
-| `/api/v1/services/` | Serviços com preços por porte e adicionais. |
-| `/api/v1/services/<id>/` | Detalhe de um serviço. |
-| `/api/v1/add-ons/` | Adicionais de serviço. |
-| `/api/v1/hotel-rates/` | Diárias de hotel por porte. |
+| Rota                       | Conteúdo                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `/api/v1/catalog/`       | Categorias, produtos, serviços, adicionais e diárias em uma única resposta. |
+| `/api/v1/categories/`    | Categorias de produtos.                                                        |
+| `/api/v1/products/`      | Lista de produtos.                                                             |
+| `/api/v1/products/<id>/` | Detalhe de um produto.                                                         |
+| `/api/v1/services/`      | Serviços com preços por porte e adicionais.                                  |
+| `/api/v1/services/<id>/` | Detalhe de um serviço.                                                        |
+| `/api/v1/add-ons/`       | Adicionais de serviço.                                                        |
+| `/api/v1/hotel-rates/`   | Diárias de hotel por porte.                                                   |
 
 Exemplo:
 

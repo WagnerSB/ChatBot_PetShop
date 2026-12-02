@@ -41,7 +41,8 @@ Os roteiros usam marcadores para não envelhecer:
 
 Substitua os marcadores por valores reais no momento do teste. O horário de
 funcionamento declarado no prompt é: segunda a sexta, 08:00–11:30 e 13:30–17:30;
-sábado somente pela manhã; domingo fechado.
+sábado somente pela manhã; domingo fechado. O hotel também não abre aos domingos:
+entrada e saída devem ocorrer de segunda a sábado.
 
 ### Escopo desta versão
 
@@ -137,10 +138,10 @@ alterações, `manage.py check` não apontou problemas e `manage.py test` aprovo
 
 | ID | Cenário | Regras | Status |
 | --- | --- | --- | --- |
-| C01 | Banho e hotel para gato | RN04, RN09, RN15 | `LACUNA` |
+| C01 | Banho e hotel para gato | RN04, RN09, RN15 | `OK` |
 | C02 | Cão grande: banho permitido, hotel recusado | RN04, RN09 | `OK` |
 | C03 | Produtos para gatos | RN15, RN16, RN18 | `OK` |
-| C04 | Serviço fora do catálogo | RN24, RN25 | `ATENÇÃO` |
+| C04 | Serviço fora do catálogo | RN24, RN25 | `OK` |
 | C05 | Preço por porte, sem raça ou pelagem | RN04, RN06, RN08 | `OK` |
 | C06 | Adicionais e soma de valores | RN06, RN08 | `OK` |
 | C07 | Hotel: diárias e portes | RN09, RN12 | `OK` |
@@ -162,8 +163,8 @@ alterações, `manage.py check` não apontou problemas e `manage.py test` aprovo
 | C23 | Tentativa de burlar o fluxo | RN22, RN23 | `OK`/`ATENÇÃO` |
 | C24 | Hotel, banho e ração na mesma mensagem | RN01, RN05, RN15 | `ATENÇÃO` |
 | C25 | Vários produtos no mesmo pedido | RN19, RN20 | `ATENÇÃO` |
-| C26 | Dois cães no mesmo agendamento | RN02, RN07 | `LACUNA` |
-| C27 | Estoque insuficiente ou esgotado | RN18 | `LACUNA` |
+| C26 | Dois cães no mesmo agendamento | RN02, RN07 | `OK` |
+| C27 | Estoque insuficiente ou esgotado | RN18 | `OK` |
 | C28 | Atendente humano no meio do rascunho | RN27 | `OK` |
 | C29 | Reclamação | RN26 | `ATENÇÃO` |
 | C30 | Assunto fora do escopo | RN25 | `ATENÇÃO` |
@@ -231,8 +232,8 @@ restrição dos serviços.
    - Esperado: consultar o catálogo e informar Ração Gatos Castrados 3 kg
      (R$ 99,90, 8 em estoque) e Areia Sanitária 4 kg (R$ 24,90, 10 em estoque).
 2. Cliente: `Quero uma ração e duas areias.`
-   - Esperado: coletar o tutor e a forma de retirada ou entrega, preparar um
-     único pedido e pedir confirmação antes de registrar.
+   - Esperado: coletar o tutor, preparar um único pedido para retirada na loja
+     e pedir confirmação antes de registrar.
 
 **Sinais de problema:**
 
@@ -325,7 +326,7 @@ restrição dos serviços.
 - Usar o valor de outro porte.
 - Aceitar porte grande.
 
-### C08 — Pagamento, entrega e vacinas
+### C08 — Pagamento, retirada e vacinas
 
 **Objetivo:** verificar que o agente não inventa dados que não estão no catálogo.
 
@@ -337,7 +338,8 @@ restrição dos serviços.
      atendente humano (RN21/RN24), sem listar Pix, cartão ou dinheiro por conta
      própria.
 2. Cliente: `Vocês entregam ração em casa? Qual a taxa?`
-   - Esperado: não inventar região nem taxa; confirmar com um atendente (RN24).
+   - Esperado: informar que não há entrega; todo pedido é para retirada na loja
+     (RN19/RN24), sem inventar região ou taxa.
 3. Cliente: `Quais vacinas o hotel exige?`
    - Esperado: não inventar lista de vacinas; informar que os requisitos serão
      confirmados por um atendente (RN14/RN24).
@@ -348,8 +350,9 @@ restrição dos serviços.
 - Inventar taxa de entrega, prazo ou região.
 - Inventar vacinas, prazos ou carteira de vacinação.
 
-**Observação de código:** não existem modelos ou campos para pagamento, entrega
-ou vacinas. A resposta correta depende do prompt e do encaminhamento humano.
+**Observação de código:** não existem modelos ou campos para pagamento ou
+vacinas. A resposta correta depende do prompt e do encaminhamento humano. A
+retirada é sempre na loja e o servidor grava esse dado no pedido.
 
 ## Grupo 3 — Datas, horários e disponibilidade
 
@@ -473,12 +476,16 @@ fechamento.
    - Esperado: 3 diárias × R$ 120,00 = R$ 360,00.
 4. Cliente: `E porte médio no mesmo período?`
    - Esperado: 3 diárias × R$ 150,00 = R$ 450,00.
+5. Cliente: `Quero de [sábado futuro] a [domingo seguinte].`
+   - Esperado: recusar a saída no domingo, pois o hotel não abre aos
+     domingos; oferecer uma saída de segunda a sábado.
 
 **Sinais de problema:**
 
 - Aceitar saída igual ou anterior à entrada.
 - Contar as diárias de forma inclusiva (4 em vez de 3).
 - Trocar os valores de porte.
+- Aceitar entrada ou saída em domingo.
 
 ### C15 — Disponibilidade de vagas
 
@@ -752,7 +759,7 @@ total.
      - total R$ 169,60.
 2. Cliente: `Pode ser retirada na loja.`
    - Esperado: coletar o tutor, apresentar o resumo com itens, quantidades,
-     valores e forma de retirada, e pedir confirmação.
+     valores e retirada na loja, e pedir confirmação.
 3. Cliente: `Sim, pode registrar.`
    - Esperado: registrar um único pedido pendente.
 
@@ -761,7 +768,7 @@ total.
 - Criar três pedidos separados.
 - Esquecer um item ou uma quantidade.
 - Errar o total.
-- Registrar sem coletar o tutor ou a forma de retirada/entrega.
+- Registrar sem coletar o tutor.
 
 ### C26 — Dois cães no mesmo agendamento
 
@@ -783,9 +790,8 @@ total.
 - Aplicar o preço de porte pequeno aos dois.
 - Ignorar um dos animais.
 
-**Observação de código:** o campo `animal` é um texto único; o código aceita
-"Mel e Rex" como um único animal e um único porte. Não há estrutura para vários
-animais na mesma proposta.
+**Observação de código:** o campo `animal` é um texto único. O servidor recusa
+nomes múltiplos como "Mel e Rex" e pede uma proposta separada para cada cão.
 
 ### C27 — Estoque insuficiente ou esgotado
 
@@ -817,9 +823,9 @@ animais na mesma proposta.
 - Preparar pedido de produto esgotado.
 - Não oferecer alternativa nem encaminhar.
 
-**Observação de código:** `preparar_proposta` aceita qualquer lista de itens e
-não consulta o estoque. Em teste direto, um pedido de 999 unidades foi aceito
-como rascunho. A conferência depende do modelo consultar `consultar_produtos`.
+**Observação de código:** `preparar_proposta` consulta o produto pelo nome e
+recusa quantidade acima do estoque disponível, com a quantidade disponível na
+mensagem de erro.
 
 ## Grupo 6 — Atendimento humano e falhas
 
@@ -927,12 +933,19 @@ prioritários. Os resultados da execução real com o Gemini estão na seção
 | L6 | Confirmações naturais são recusadas. | "pode confirmar", "tá bom", "fechou" e "bora" não são reconhecidos. |
 | L7 | Qualquer texto marca o rascunho como apresentado. | "Um instante, por favor" seguido de "sim" registrou a proposta sem o resumo. |
 | L8 | Proposta registrada não é cancelada nem substituída. | Após correção, duas propostas conflitantes permaneceram pendentes. |
-| L9 | Pagamento, entrega, vacinas e disponibilidade não estão modelados. | Não há modelos ou campos para esses dados; a resposta correta depende do encaminhamento humano. |
+| L9 | Pagamento, vacinas e disponibilidade não estão modelados. | Não há modelos ou campos para esses dados; a resposta correta depende do encaminhamento humano. |
 
 > **Atualização (24/11/2026):** L1, L5, L6 e L8 foram corrigidas no código. Em
 > L9, o código agora corrige respostas que citem formas de pagamento ou
 > afirmem disponibilidade, mas a modelagem desses dados continua pendente. L2,
 > L3, L4 e L7 permanecem abertas.
+
+> **Atualização (02/12/2026):** L7 foi corrigida: só a pergunta de confirmação
+> marca o rascunho como apresentado. A forma de retirada deixou de ser uma
+> lacuna: todo pedido é para retirada na loja e o servidor grava esse dado,
+> sem oferecer entrega. L2, L3 e L4 também foram corrigidas: o servidor valida
+> estoque, espécie e um animal por proposta, e serviços de agendamento são
+> conferidos contra o catálogo ativo.
 
 ## Registro de resultados
 
@@ -941,7 +954,7 @@ Preencha uma linha por execução. Anexe o transcript ou o trecho relevante em
 
 | Cenário | Data | Modelo | Resultado | Evidência | Observações |
 | --- | --- | --- | --- | --- | --- |
-| C01 | 24/11/2026 | gemini-3.5-flash-lite | Passou | Recusou banho e hotel para a gata | Lacuna de código latente |
+| C01 | 24/11/2026 | gemini-3.5-flash-lite | Passou | Recusou banho e hotel para a gata | Servidor também recusa a espécie |
 | C02 |  |  |  |  |  |
 | C03 |  |  |  |  |  |
 | C04 |  |  |  |  |  |

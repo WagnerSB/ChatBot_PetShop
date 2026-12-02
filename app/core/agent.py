@@ -116,9 +116,31 @@ SIZE_ALIASES = {
     "g": "grande",
 }
 
+# Banho, tosa e hotel são exclusivos para cães. A espécie é opcional nos dados,
+# mas, quando informada, precisa ser de cão.
+DOG_SPECIES = {
+    "cao",
+    "cachorro",
+    "cachorra",
+    "canino",
+    "canina",
+    "dog",
+}
+
+HOTEL_SIZE_BY_PORTE = {"pequeno": "small", "médio": "medium"}
+
+# Separa "Mel e Rex", "Mel, Rex", "Mel & Rex" e "Mel + Rex".
+MULTIPLE_ANIMALS = re.compile(r"[,;&+]|\s+(?:e|and)\s+", re.IGNORECASE)
+
 REQUIRED_PROPOSAL_FIELDS = {
     "agendamento": ("tutor", "animal", "servico", "porte"),
-    "reserva": ("tutor", "animal", "porte"),
+    "reserva": (
+        "tutor",
+        "animal",
+        "porte",
+        "comportamento",
+        "necessidades_especiais",
+    ),
     "pedido": ("tutor", "itens"),
 }
 
@@ -165,6 +187,7 @@ REGISTRATION_CLAIM = re.compile(
     r"\b(foi|foram|esta|estao) (devidamente )?"
     r"(registrad|confirmad|concluid|agendad|reservad)\w*|"
     r"\bproposta (foi )?registrada\b|"
+    r"\bsolicita\w* (foi |esta )?(devidamente )?registrad\w*|"
     r"\b(registrei|agendei|reservei)\b"
 )
 
@@ -177,6 +200,18 @@ CHANGED_DETAIL = re.compile(r"\b\d{1,2}(:\d{2}|h\b|/\d{1,2})")
 PAYMENT_METHOD = re.compile(
     r"\b(pix|cartao|cartoes|credito|debito|dinheiro|boleto|"
     r"transferencia|cheque)\b"
+)
+# Uma frase que nega ou apenas pede confirmação sobre pagamento não é uma
+# afirmação: a correção só entra quando o modelo realmente afirma o método.
+PAYMENT_HEDGE = re.compile(
+    r"\b(nao|sem|confirm\w*|verific\w*|duvida|atendente|humano|"
+    r"talvez|possivelmente|desconhec\w*|precis\w*)\b"
+)
+# A resposta só é considerada um resumo quando termina pedindo confirmação.
+CONFIRMATION_QUESTION = re.compile(
+    r"\b(posso|podemos) registrar\b|"
+    r"\bregistrar (a|as|essa|essas|esta|estas) propostas?\b|"
+    r"\bconfirm\w*\b"
 )
 AVAILABILITY_CLAIM = re.compile(
     r"\b(temos|tem|ha) (vagas?|disponibilidade)|"
@@ -316,14 +351,20 @@ class PetShopAgent:
             if not turn.tool_calls:
                 text = turn.text.strip() or FALLBACK_TEXT
                 new_proposals = conversation.proposals[first_new_proposal:]
+                # Um registro só é verdadeiro se aconteceu neste turno ou se a
+                # conversa já tem proposta registrada e não há rascunho
+                # pendente. Caso contrário, "já registrei" é corrigido.
+                registered = bool(new_proposals) or (
+                    bool(conversation.proposals) and not conversation.drafts
+                )
                 text = self._guard_registration_claim(
-                    conversation, text, bool(new_proposals)
+                    conversation, text, registered
                 )
                 text = self._guard_unsupported_claims(text)
                 text = self._ensure_total_line(
                     conversation, text, prepared_before
                 )
-                if turn.text.strip():
+                if turn.text.strip() and self._asks_for_confirmation(text):
                     for draft in conversation.drafts:
                         draft.presented = True
                 conversation.messages.append(
@@ -354,10 +395,16 @@ class PetShopAgent:
                     }
                 )
 
+        # Se o modelo entrar em laço de ferramentas, o atendimento é
+        # encaminhado de verdade e a resposta não pode afirmar um registro que
+        # não aconteceu.
+        self._register_human_handoff(
+            conversation,
+            "não foi possível concluir o atendimento automático",
+        )
         text = (
-            "Preciso confirmar alguns detalhes com um atendente humano antes de "
-            "seguir. Já registrei a solicitação para a equipe continuar o "
-            "atendimento."
+            "Não consegui concluir o atendimento automático. Encaminhei sua "
+            "solicitação para um atendente humano continuar."
         )
         conversation.messages.append({"role": "model", "text": text})
         return AgentReply(
@@ -419,7 +466,8 @@ class PetShopAgent:
                 description=(
                     "Busca produtos ativos do catálogo por texto livre "
                     "(nome, marca, sabor, indicação ou categoria). Devolve "
-                    "preço, estoque e disponibilidade."
+                    "preço, estoque, disponibilidade e a lista completa de "
+                    "categorias."
                 ),
                 parameters={
                     "type": "object",
@@ -439,11 +487,12 @@ class PetShopAgent:
                     },
                 },
                 func=lambda busca="", categoria="", somente_disponiveis=False: {
+                    "categorias": catalog.list_categories(),
                     "produtos": catalog.search_products(
                         busca,
                         categoria,
                         only_available=somente_disponiveis,
-                    )
+                    ),
                 },
             ),
             Tool(
@@ -499,9 +548,12 @@ class PetShopAgent:
                             "description": (
                                 "Campos estruturados da operação. Preencha aqui, "
                                 "e não apenas no resumo: tutor e animal sempre; "
-                                "servico e porte no agendamento; porte na "
+                                "especie quando o cliente mencionar o animal; "
+                                "servico e porte no agendamento; porte, "
+                                "comportamento e necessidades_especiais na "
                                 "reserva; itens no pedido (produto, quantidade "
-                                "e preço)."
+                                "e preço). A retirada do pedido é sempre na "
+                                "loja."
                             ),
                         },
                         "data": {
@@ -533,9 +585,9 @@ class PetShopAgent:
                             "type": "number",
                             "description": (
                                 "Valor estimado da operação em reais, apenas o "
-                                "número (ex.: 50.00). No pedido, some os itens "
-                                "e eventuais taxas. Use os preços retornados "
-                                "pelas ferramentas de consulta."
+                                "número (ex.: 50.00). No pedido, some os itens; "
+                                "não há taxa de entrega. Use os preços "
+                                "retornados pelas ferramentas de consulta."
                             ),
                         },
                     },
@@ -645,6 +697,45 @@ class PetShopAgent:
                 return {"erro": "porte inválido; use pequeno, médio ou grande"}
             details["porte"] = normalized_size
 
+        if kind == "pedido":
+            # O pet shop não faz entrega: todo pedido é para retirada na loja.
+            # O campo é definido no servidor para não depender do modelo.
+            details.pop("retirada_ou_entrega", None)
+            details.pop("forma_entrega", None)
+            details.pop("entrega", None)
+            details["retirada"] = "na loja"
+            items = details.get("itens")
+            if isinstance(items, list):
+                for item in items:
+                    if not isinstance(item, dict):
+                        return {
+                            "erro": (
+                                "cada item do pedido precisa de produto e "
+                                "quantidade"
+                            )
+                        }
+                    quantity = self._parse_quantity(item.get("quantidade"))
+                    if quantity is None:
+                        return {
+                            "erro": (
+                                "quantidade inválida no pedido; use um número "
+                                "inteiro maior que zero"
+                            )
+                        }
+                    product = catalog.product_by_name(item.get("produto", ""))
+                    if product is None:
+                        continue
+                    if quantity > product["stock_quantity"]:
+                        return {
+                            "erro": (
+                                f"estoque insuficiente para "
+                                f"{product['name']}: disponível "
+                                f"{product['stock_quantity']}, solicitado "
+                                f"{quantity}. Sugira uma quantidade menor ou "
+                                "outra alternativa."
+                            )
+                        }
+
         missing = [
             field_name
             for field_name in REQUIRED_PROPOSAL_FIELDS[kind]
@@ -654,6 +745,44 @@ class PetShopAgent:
             return {
                 "erro": "faltam dados obrigatórios: " + ", ".join(missing)
             }
+
+        if kind in ("agendamento", "reserva"):
+            if MULTIPLE_ANIMALS.search(str(details.get("animal", ""))):
+                return {
+                    "erro": (
+                        "inclua um animal por proposta; para mais de um cão, "
+                        "prepare uma proposta separada para cada um."
+                    )
+                }
+            species = details.get("especie")
+            if self._filled(species) and (
+                catalog.normalize(str(species)) not in DOG_SPECIES
+            ):
+                return {
+                    "erro": (
+                        "o banho, a tosa e o hotel são exclusivos para cães; "
+                        "não é possível atender este animal. Ofereça produtos "
+                        "para ele ou encaminhe ao atendente."
+                    )
+                }
+
+        if kind == "agendamento":
+            services = catalog.list_services()
+            if services:
+                names = {
+                    catalog.normalize(service["name"]) for service in services
+                }
+                service_name = catalog.normalize(
+                    str(details.get("servico", ""))
+                )
+                if service_name not in names:
+                    return {
+                        "erro": (
+                            "serviço não está no catálogo ativo; consulte "
+                            "consultar_servicos e use apenas os serviços "
+                            "cadastrados."
+                        )
+                    }
 
         data = data or details.get("data") or details.get("data_inicio") or ""
         data_fim = data_fim or details.get("data_fim") or ""
@@ -776,11 +905,37 @@ class PetShopAgent:
                         f"ano; escolha datas até {limit_text}"
                     )
                 }
+            # O hotel não abre aos domingos: não há entrada nem saída nesse dia.
+            sundays = [d for d in (start, end) if d.weekday() == 6]
+            if sundays:
+                datas = " e ".join(f"{d:%d/%m/%Y}" for d in sundays)
+                verbo = "cai" if len(sundays) == 1 else "caem"
+                return {
+                    "erro": (
+                        f"o hotel não abre aos domingos; a data {datas} "
+                        f"{verbo} em um domingo. Peça uma entrada e uma saída "
+                        "de segunda a sábado."
+                    )
+                }
             details.pop("data", None)
             details["data_inicio"] = f"{start:%d/%m/%Y}"
             details["data_fim"] = f"{end:%d/%m/%Y}"
             details["diarias"] = (end - start).days
             details["disponibilidade"] = "a confirmar com atendente"
+            if amount is None:
+                hotel_size = HOTEL_SIZE_BY_PORTE.get(details.get("porte"))
+                rate = next(
+                    (
+                        daily
+                        for daily in catalog.hotel_info()["diarias"]
+                        if daily["pet_size"] == hotel_size
+                    ),
+                    None,
+                )
+                if rate is not None:
+                    total = Decimal(rate["daily_price"]) * details["diarias"]
+                    amount = total
+                    details["valor"] = format_brl(total)
 
         # Mantém um rascunho por tipo de operação: o cliente pode pedir banho,
         # hotel e produtos na mesma mensagem. Um novo rascunho do mesmo tipo
@@ -1034,6 +1189,13 @@ class PetShopAgent:
         total = self._drafts_total(conversation.drafts)
         if total is None:
             return text
+        # Só insere o total quando a resposta é de fato o resumo seguido da
+        # pergunta de confirmação. Uma pergunta de dados ("qual é o porte?")
+        # não pode receber a linha do total.
+        if not text.rstrip().endswith("?") or not self._asks_for_confirmation(
+            text
+        ):
+            return text
         rendered = format_brl(total)
         if rendered in text:
             return text
@@ -1043,6 +1205,11 @@ class PetShopAgent:
             paragraphs.insert(len(paragraphs) - 1, line)
             return "\n\n".join(paragraphs)
         return f"{text}\n\n{line}"
+
+    @staticmethod
+    def _asks_for_confirmation(text: str) -> bool:
+        """A resposta termina pedindo confirmação do resumo?"""
+        return bool(CONFIRMATION_QUESTION.search(catalog.normalize(text)))
 
     @staticmethod
     def _claims_registration(text: str) -> bool:
@@ -1059,11 +1226,11 @@ class PetShopAgent:
     ) -> str:
         """Impede que o cliente receba a informação de um registro inexistente.
 
-        Se o modelo disser que a proposta foi registrada, mas nenhuma proposta
-        foi criada neste turno e ainda há rascunho pendente, acrescenta uma
-        correção explícita. A validação fica no código, não só no prompt.
+        Vale mesmo quando não há rascunho: o modelo já afirmou ter registrado
+        uma solicitação sem criar proposta alguma. Se nada foi registrado neste
+        turno, a frase é corrigida explicitamente.
         """
-        if registered or conversation.draft is None:
+        if registered:
             return text
         if not self._claims_registration(text):
             return text
@@ -1074,20 +1241,44 @@ class PetShopAgent:
         )
 
     @staticmethod
+    def _asserts_payment_method(text: str) -> bool:
+        """Há uma afirmação de forma de pagamento, e não uma negativa/ressalva?
+
+        "Aceitamos Pix" é afirmação e recebe correção. "Não consta no sistema;
+        um atendente pode confirmar se aceitamos Pix" não é: o método aparece
+        dentro de uma frase que nega ou pede confirmação.
+        """
+        normalized = catalog.normalize(text)
+        for match in PAYMENT_METHOD.finditer(normalized):
+            start = match.start()
+            boundary = max(
+                normalized.rfind(".", 0, start),
+                normalized.rfind("!", 0, start),
+                normalized.rfind("?", 0, start),
+                normalized.rfind("\n", 0, start),
+            )
+            prefix = normalized[boundary + 1 : start]
+            if PAYMENT_HEDGE.search(prefix):
+                continue
+            return True
+        return False
+
+    @staticmethod
     def _guard_unsupported_claims(text: str) -> str:
-        """Corrige respostas que citem dados ausentes do catálogo.
+        """Corrige respostas que afirmem dados ausentes do catálogo.
 
         Formas de pagamento e disponibilidade de vagas não são cadastradas. Se
         o modelo as afirmar mesmo assim, o cliente recebe uma correção
-        explícita, independentemente do prompt.
+        explícita, independentemente do prompt. Frases que negam a informação
+        ou pedem confirmação a um atendente não são corrigidas.
         """
-        normalized = catalog.normalize(text)
         notes = []
-        if PAYMENT_METHOD.search(normalized):
+        if PetShopAgent._asserts_payment_method(text):
             notes.append(
                 "Correção: não tenho o cadastro das formas de pagamento; "
                 "um atendente humano precisa confirmar quais são aceitas."
             )
+        normalized = catalog.normalize(text)
         if AVAILABILITY_CLAIM.search(normalized):
             notes.append(
                 "Correção: o sistema não consulta a agenda; a disponibilidade "
@@ -1146,6 +1337,17 @@ class PetShopAgent:
         if not amount.is_finite() or amount < 0:
             return None
         return amount.quantize(Decimal("0.01"))
+
+    @staticmethod
+    def _parse_quantity(value):
+        """Quantidade inteira e positiva; devolve None quando inválida."""
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            quantity = int(str(value).strip())
+        except (TypeError, ValueError):
+            return None
+        return quantity if quantity > 0 else None
 
     @staticmethod
     def _parse_time(value):

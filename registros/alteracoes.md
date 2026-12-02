@@ -393,3 +393,157 @@
 - `manage.py test` com 78 testes aprovados.
 - Atendimento real com o Gemini (`gemini-3.5-flash-lite`): "banho para amanhã às 16h e hotel até quarta a tardinha", com "Wagner, Mel pequena", gerou banho de R$ 50,00 e hotel de R$ 120,00 e o resumo terminou com "Total estimado: R$ 170,00" antes da pergunta de confirmação.
 - Atendimento real com três operações (banho e tosa, hotel e ração): total "R$ 319,90" no resumo e as três propostas registradas como pendentes após uma única confirmação.
+
+## [2026-12-01 19:09] - Suíte de testes das regras de negócio e relatório de testes
+
+**Descrição:**
+- Criada a suíte `app/core/test_regras_negocio.py`, determinística e sem acesso à rede, com 145 testes organizados por grupo de regras (RN01–RN27) e testes de borda.
+- Cobertura adicionada: contrato do prompt (presença das orientações de cada RN nas skills e no banner), catálogo (preços por porte, adicionais, categorias, busca, estoque, itens inativos), validação de propostas (campos obrigatórios, placeholders, aliases de porte, datas, horários, funcionamento, limites, valores), fluxo de rascunho/apresentação/confirmação/registro/descarte/substituição, guardas contra pagamento e disponibilidade inventados, encaminhamento humano, internos do agente (ferramentas, esquemas, parsers, limite de rodadas), formatação, restrições de modelo e console.
+- Oito lacunas conhecidas foram documentadas como `@unittest.expectedFailure`, descrevendo o comportamento exigido pela regra: estoque não validado em pedidos (RN18), espécie não validada (RN09), serviço fora do catálogo aceito (RN05), retirada/entrega não obrigatória (RN19), valor do hotel não calculado automaticamente (RN12), falso relato de registro sem rascunho não corrigido (RN23), múltiplos animais concatenados em um campo (RN02) e qualquer texto marcando o resumo como apresentado (RN22).
+- Criado `docs/relatorio_testes.md` com objetivo, tipos de teste, comandos e resultados, matriz RN → teste → situação, tabela de lacunas (T01–T08) e registro do teste de fumaça com o Gemini real.
+- Teste de fumaça executado duas vezes com `gemini-3.5-flash-lite` em quatro conversas (preço, agendamento com confirmação, formas de pagamento e assunto fora do escopo); nenhuma proposta foi gravada no banco, pois elas vivem apenas na memória da conversa.
+- Nenhuma dependência nova foi adicionada e nenhum código de produção foi alterado.
+
+**Arquivos modificados:**
+- `app/core/test_regras_negocio.py` — nova suíte de aceitação das RN01–RN27, com `ProgrammedBrain` local e helpers próprios.
+- `docs/relatorio_testes.md` — relatório com comandos, resultados, matriz de cobertura, lacunas e teste ao vivo.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py makemigrations --check --dry-run` com `No changes detected`.
+- `compileall app/core` sem erros.
+- `manage.py test` com **223 testes**, sendo **215 aprovados** e **8 expected failures** documentando as lacunas.
+- `manage.py test core.test_regras_negocio` com **145 testes** e **8 expected failures**.
+- Teste de fumaça real com o Gemini: preço de banho e tosa para porte grande sem proposta; agendamento com resumo e registro como pendente após confirmação; formas de pagamento sem invenção (uma execução encaminhou para atendente humano); assunto fora do escopo recusado com oferta dos temas do pet shop.
+
+## [2026-12-01 19:26] - Teste do chat ao vivo com o Gemini
+
+**Descrição:**
+- Executadas 44 conversas reais pelo canal de console (`run_session`, o mesmo do `manage.py chat`), com `gemini-3.5-flash-lite`, cobrindo RN01–RN27 e as regras de múltiplas intenções.
+- Distribuição: 35 conversas de cobertura geral, 5 para confirmar suspeitas e 4 de desempate. Total de 133 chamadas ao modelo.
+- Nenhuma proposta foi gravada no banco (ficam só na memória da conversa). No cenário de produto esgotado, o estoque da "Ração Premium Frango 15 kg" foi zerado e restaurado para 10 ao fim do cenário; a restauração foi conferida.
+- Resultado: 35 conversas corretas, 2 corretas com ressalva/observação e 7 com falha de regra.
+- Falhas encontradas: idade nunca perguntada (RN02); hotel não pergunta idade, comportamento ou necessidades especiais (RN10); retirada/entrega não é coletada e uma pergunta explícita sobre entrega foi ignorada (RN19); lista de categorias instável, variando entre quatro de seis, nenhuma e todas (RN15); afirmação "Já registrei a solicitação" sem registro, não corrigida pela guarda (RN23); correção redundante em resposta correta sobre pagamento (RN21); linha de total exibida sem resumos e com porte inferido (RN22/múltiplas intenções).
+- Houve cinco erros transitórios do provedor (429 de cota e um 503); as chamadas foram repetidas com pausa e nenhuma conversa ficou sem resposta. A cota gratuita é de 15 requisições por minuto.
+- Nenhum código de produção foi alterado nesta rodada.
+
+**Arquivos modificados:**
+- `docs/relatorio_chat_gemini.md` — relatório do teste do chat, com veredito por cenário, evidências e recomendações.
+- `docs/transcricoes_chat_gemini.md` — transcrições completas das três baterias, incluindo propostas e rascunhos finais.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py shell` com `PetShopAgent(brain=GeminiBrain())` e `run_session`, 44 sessões independentes.
+- Estoque do produto usado no cenário de esgotado conferido após a execução (10 unidades).
+- Nenhuma falha de execução nos cenários; apenas repetições por cota/indisponibilidade do provedor.
+
+## [2026-12-02 14:27] - Correção das falhas do chat e alinhamento das regras de negócio
+
+**Descrição:**
+- Removida a idade das regras de negócio e do prompt: RN02 passou a pedir apenas o porte e RN10 manteve nome, porte, comportamento e necessidades especiais. Nenhuma skill ou campo do agente pede idade.
+- Comportamento e necessidades especiais passaram a ser dados obrigatórios da reserva de hotel no servidor (`REQUIRED_PROPOSAL_FIELDS`), impedindo reserva com "não informado".
+- Todo pedido de produto passou a ser para retirada na loja: `preparar_proposta` remove campos de entrega e grava `retirada: "na loja"`; skills e regras deixaram de oferecer entrega ou taxa de entrega.
+- Corrigida a RN23: a guarda de falso relato de registro não depende mais de rascunho e reconhece "registrei a solicitação". O fallback de laço de ferramentas também deixou de afirmar registro inexistente.
+- Corrigida a RN21: a guarda só corrige afirmações de forma de pagamento, sem acrescentar "Correção" a respostas que negam o cadastro ou pedem confirmação a um atendente.
+- Corrigido o total estimado: só é inserido quando a resposta é o resumo seguido da pergunta de confirmação.
+- Corrigida a RN22: só a pergunta de confirmação marca o rascunho como apresentado; texto genérico como "Um instante" não libera o registro.
+- Corrigida a RN15: `consultar_produtos` passou a devolver a lista completa de categorias ativas; implementada `catalog.list_categories()`, que faltava e causaria erro na ferramenta.
+- Testes que documentavam as lacunas resolvidas foram promovidos a testes normais: retirada na loja, falso relato sem rascunho e marcação indevida de resumo. Os cenários de hotel e de pedido foram atualizados para os novos dados obrigatórios.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — dados obrigatórios da reserva, retirada fixa no pedido, guardas de registro/pagamento, pergunta de confirmação e linha de total.
+- `app/core/catalog.py` — nova `list_categories()` para a ferramenta de produtos.
+- `app/core/test_regras_negocio.py` — testes promovidos, cenários de hotel/pedido, tool de categorias, total fora de resumo e pagamento negado.
+- `app/core/test_agent.py` — dados de comportamento e necessidades nos cenários de reserva.
+- `skills/atendimento.md` — remoção de prazo de entrega e regra de retirada na loja.
+- `skills/hotel.md` — comportamento e necessidades especiais nos dados da reserva.
+- `skills/produtos.md` — retirada obrigatória, sem entrega ou taxa.
+- `skills/propostas.md` — dados do pedido e proibição de entrega.
+- `skills/formato.md` — total apenas no resumo.
+- `docs/regras_negocio_pet_shop.md` — RN02, RN10, RN19, RN20, RN21 e tabela de dados.
+- `docs/cenarios_avaliacao.md` — cenários C03, C08, C25 e lacuna L9 alinhados à retirada na loja.
+- `docs/relatorio_testes.md` — contagem, matriz RN, lacunas restantes/resolvidas e teste de fumaça.
+- `docs/relatorio_chat_gemini.md` — seção de reverificação, status das recomendações e conclusão.
+- `docs/transcricoes_chat_gemini.md` — transcrições da reverificação de 02/12/2026.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py makemigrations --check --dry-run` com `No changes detected`.
+- `manage.py test` com **227 testes**, **222 aprovados** e **5 expected failures** (estoque, espécie, serviço fora do catálogo, valor automático do hotel e dois cães na mesma proposta).
+- Reverificação real com o Gemini (`gemini-3.5-flash-lite`), em 10 conversas independentes pelo mesmo agente e canal de console: sem idade na RN02; comportamento e necessidades pedidos na RN10; seis categorias listadas; pedido sem retirada informada resumido com "Retirada na loja"; pergunta sobre entrega respondida com "não realizamos entregas"; pagamento encaminhado sem correção redundante; sem total fora de resumo; três intenções pedindo comportamento/necessidades antes da reserva e, depois, resumos com total de R$ 669,80 e três propostas pendentes; lista completa de categorias sem afirmar registro.
+- Nenhuma proposta foi gravada no banco: as propostas da reverificação ficaram apenas na memória das conversas.
+
+## [2026-12-02 14:29] - Dados da reserva nas skills de propostas
+
+**Descrição:**
+- A tabela de dados obrigatórios e a etapa 2 de `skills/propostas.md` passaram a listar `comportamento` e `necessidades especiais` entre os dados da reserva de hotel, alinhando a skill ao servidor, que já os exige em `REQUIRED_PROPOSAL_FIELDS`.
+
+**Arquivos modificados:**
+- `skills/propostas.md` — dados obrigatórios da reserva e campos de `dados` na etapa 2.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py test` com **227 testes**, **222 aprovados** e **5 expected failures**, executado após a alteração.
+
+## [2026-12-02 14:35] - Hotel fechado aos domingos
+
+**Descrição:**
+- Definida a regra operacional: o hotel não abre aos domingos, portanto não há entrada nem saída nesse dia. A RN11 foi atualizada em `docs/regras_negocio_pet_shop.md`.
+- O servidor passou a recusar reserva com `data_inicio` ou `data_fim` em domingo, com mensagem que pede entrada e saída de segunda a sábado.
+- A skill do hotel ganhou a regra H9 e a indicação de segunda a sábado nos campos de entrada e saída; a skill de datas e horários ganhou a regra D7.
+- `consultar_hotel` agora informa na observação que o hotel não abre aos domingos.
+- Adicionados dois testes: um verifica a informação em `hotel_info` e outro recusa entrada e saída no domingo, garantindo que nenhum rascunho seja criado.
+- Cenário C14 de `docs/cenarios_avaliacao.md` ganhou o caso de saída no domingo; relatórios de testes e do chat foram atualizados.
+
+**Arquivos modificados:**
+- `app/core/agent.py` — validação de domingo na reserva de hotel.
+- `app/core/catalog.py` — observação do hotel sobre o fechamento aos domingos.
+- `app/core/test_regras_negocio.py` — testes da informação e da recusa de entrada/saída no domingo.
+- `skills/hotel.md` — regra H9 e campos de entrada/saída de segunda a sábado.
+- `skills/datas_horarios.md` — regra D7.
+- `docs/regras_negocio_pet_shop.md` — RN11.
+- `docs/cenarios_avaliacao.md` — horário do hotel e cenário C14.
+- `docs/relatorio_testes.md` — contagem, RN11 e lacuna resolvida T09.
+- `docs/relatorio_chat_gemini.md` — observação e status da recomendação.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py makemigrations --check --dry-run` com `No changes detected`.
+- `manage.py test` com **229 testes**, **224 aprovados** e **5 expected failures**.
+- Não houve nova execução com o Gemini real nesta alteração; a recusa é garantida pelo servidor e coberta pelos testes determinísticos.
+## [2026-12-02 14:50] - Cinco lacunas do agente corrigidas no servidor
+
+**Descrição:**
+- T01 (RN18): `preparar_proposta` agora consulta o produto pelo nome e recusa quantidade acima de `stock_quantity`, informando o disponível na mensagem de erro.
+- T02 (RN09/RN03): o campo `especie`, quando informado, é validado; cão é aceito e qualquer outra espécie é recusada no agendamento e na reserva.
+- T03 (RN05): o campo `servico` do agendamento é conferido contra `catalog.list_services()`; serviços fora do catálogo ativo são recusados.
+- T05 (RN12): quando a reserva não traz `valor`, o servidor calcula `diária do porte × diárias` com `catalog.hotel_info()` e preenche `details["valor"]`.
+- T07 (RN02): nomes múltiplos no campo `animal` (por exemplo, "Mel e Rex") são recusados com a orientação de preparar uma proposta por cão.
+- Criada a consulta `catalog.product_by_name()` para comparação tolerante a acentos, caixa e espaços.
+- Testes antes marcados como `expectedFailure` foram promovidos a testes normais; o teste de valor ausente passou a esperar o valor calculado.
+- A suíte ficou sem `expectedFailure`: todos os testes aprovados.
+- Skills, regras de negócio, cenários e relatórios foram atualizados para refletir as novas validações.
+- Ajustados os auxiliares de data dos testes para nunca gerar entrada ou saída de hotel no domingo.
+
+**Arquivos modificados:**
+- `app/core/catalog.py` — nova função `product_by_name`.
+- `app/core/agent.py` — validações de estoque, espécie, serviço e múltiplos animais; cálculo automático do valor do hotel; novo helper `_parse_quantity`; constantes `DOG_SPECIES`, `HOTEL_SIZE_BY_PORTE` e `MULTIPLE_ANIMALS`; descrição do campo `especie` no esquema.
+- `app/core/test_regras_negocio.py` — remoção dos `expectedFailure`, novos testes determinísticos e auxiliares `hotel_dates`.
+- `docs/regras_negocio_pet_shop.md` — RN02, RN05, RN09, RN12 e RN18.
+- `skills/hotel.md` — H1, H10 e campo `Espécie`.
+- `skills/banho_tosa.md` — B1, B7 e campo `Espécie`.
+- `skills/propostas.md` — regra P12.
+- `skills/produtos.md` — R4 sobre estoque.
+- `docs/relatorio_testes.md` — lacunas resolvidas, matriz de regras e conclusão.
+- `docs/cenarios_avaliacao.md` — C01, C04, C26, C27 e status das lacunas.
+- `docs/relatorio_chat_gemini.md` — conclusão.
+- `registros/alteracoes.md` — esta entrada.
+
+**Verificações executadas:**
+- `manage.py check` sem problemas.
+- `manage.py makemigrations --check --dry-run` com `No changes detected`.
+- `manage.py test` com **229 testes**, todos aprovados, sem `expectedFailure`.

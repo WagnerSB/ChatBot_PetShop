@@ -16,6 +16,7 @@
 | D4 | Quando a data for hoje, o horário precisa ser futuro. Recuse horários que já passaram e sugira um horário depois do atual. |
 | D5 | Para o hotel, calcule as diárias pela diferença entre a data de entrada e a data de saída. |
 | D6 | Nunca invente horários diferentes do funcionamento e não agende fora dele. |
+| D7 | O hotel não abre aos domingos: `data_inicio` e `data_fim` não podem cair em domingo. |
 
 ## Formatos
 

@@ -7,7 +7,14 @@ disponibilidade.
 
 import unicodedata
 
-from .models import HotelRate, HotelSize, Product, Service, ServiceAddOn
+from .models import (
+    HotelRate,
+    HotelSize,
+    Product,
+    ProductCategory,
+    Service,
+    ServiceAddOn,
+)
 from .serializers import serialize_product, serialize_service
 
 
@@ -53,6 +60,15 @@ def search_products(query="", category="", *, only_available=False, limit=20):
     return results
 
 
+def list_categories():
+    """Nomes das categorias ativas, para orientar a apresentação por categoria."""
+    return list(
+        ProductCategory.objects.filter(is_active=True)
+        .order_by("name")
+        .values_list("name", flat=True)
+    )
+
+
 def product_by_id(product_id):
     product = (
         Product.objects.select_related("category")
@@ -60,6 +76,19 @@ def product_by_id(product_id):
         .first()
     )
     return serialize_product(product) if product else None
+
+
+def product_by_name(name):
+    """Produto ativo cujo nome coincide, ignorando acentos, caixa e espaços."""
+    key = normalize(name).replace(" ", "")
+    if not key:
+        return None
+    for product in Product.objects.select_related("category").filter(
+        is_active=True
+    ):
+        if normalize(product.name).replace(" ", "") == key:
+            return serialize_product(product)
+    return None
 
 
 def list_services():
@@ -95,8 +124,9 @@ def hotel_info():
         "disponibilidade": "a confirmar com atendente",
         "observacao": (
             "O hotel aceita apenas cães de porte pequeno e médio; "
-            "cães de porte grande não são aceitos. O sistema não consulta a "
-            "agenda: a disponibilidade de vagas deve ser confirmada por um "
-            "atendente humano."
+            "cães de porte grande não são aceitos. O hotel não abre aos "
+            "domingos: a entrada e a saída devem ocorrer de segunda a sábado. "
+            "O sistema não consulta a agenda: a disponibilidade de vagas deve "
+            "ser confirmada por um atendente humano."
         ),
     }

@@ -4,6 +4,10 @@ Agente de IA para atendimento de um pet shop (Trabalho Final de Programação co
 
 As instruções de trabalho do projeto estão em [`AGENTS.md`](AGENTS.md).
 
+## Artigo
+
+[Resultados e aprendizados de um agente de IA para atendimento em pet shop com validação no servidor (PDF)](artigos/Resultados%20e%20aprendizados%20de%20um%20agente%20de%20IA%20para%20atendimento%20em%20pet%20shop%20com%20valida%C3%A7%C3%A3o%20no%20servidor.pdf)
+
 ## Como executar
 
 ```bash

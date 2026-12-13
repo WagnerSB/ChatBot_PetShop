@@ -2,6 +2,8 @@
 
 Agente de IA para atendimento de um pet shop (Trabalho Final de Programação com Agentes, 2026/2).
 
+Django com SQLite, agente Gemini pelo SDK `google-genai`, catálogo consultado no banco e propostas que só viram agendamento, reserva ou pedido depois da aprovação de um atendente humano. As regras de negócio são validadas no servidor, e a suíte de testes cobre as regras RN01 a RN27.
+
 As instruções de trabalho do projeto estão em [`AGENTS.md`](AGENTS.md).
 
 ## Artigo
@@ -14,8 +16,9 @@ As instruções de trabalho do projeto estão em [`AGENTS.md`](AGENTS.md).
 # criar o ambiente virtual (uma vez)
 python3 -m venv .venv
 
-# ativar o ambiente virtual
+# ativar o ambiente virtual (Windows)
 .venv\Scripts\activate
+# no Linux ou macOS: source .venv/bin/activate
 
 # instalar dependências
 pip install -r requirements.txt
@@ -55,7 +58,7 @@ do Google Gemini no `.env` (obtida em [https://aistudio.google.com/apikey](https
 # .env
 GEMINI_API_KEY=sua-chave
 # opcional, padrão comentado no .env.example
-GEMINI_MODEL=gemini-3.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 ```bash
@@ -146,3 +149,10 @@ cd app && python manage.py test
 Roteiros manuais de conversa, incluindo casos-limite de espécie, porte, datas,
 horários, confirmação e múltiplas intenções, estão em
 [`docs/cenarios_avaliacao.md`](docs/cenarios_avaliacao.md).
+
+## Documentação
+
+- [`docs/regras_negocio_pet_shop.md`](docs/regras_negocio_pet_shop.md): regras de negócio RN01 a RN27.
+- [`docs/relatorio_testes.md`](docs/relatorio_testes.md): relatório da suíte de testes automatizados.
+- [`docs/relatorio_chat_gemini.md`](docs/relatorio_chat_gemini.md) e [`docs/transcricoes_chat_gemini.md`](docs/transcricoes_chat_gemini.md): avaliação do agente em conversas reais com o Gemini.
+- [`skills/`](skills/README.md): regras de comportamento do agente, separadas por assunto.
